@@ -46,3 +46,6 @@ desktop.ini
 
 # Generated outputs
 outputs/
+
+# External datasets and model caches
+data/external/

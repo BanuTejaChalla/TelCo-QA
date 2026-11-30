@@ -1,93 +1,108 @@
-Metric 05 — Target-Domain Representativeness
-Purpose
-Metric 05 estimates the domain composition of the Telugu-English code-mixed dataset. It classifies each non-empty sentence into one of seven topic categories and reports the percentage of records assigned to a selected target domain, along with the full predicted domain distribution.
+# TelCo-QA
+### Telugu-English Code-Mixed Dataset Quality Evaluation Framework
 
-The seven categories are:
-- General
-- Cricket & Sports
-- Education & Students
-- Technology & AI
-- Politics & Current Affairs
-- Movies & Entertainment
-- Multiple topics
-How the approach evolved
-1. Multilingual embedding similarity (initial prototype)
-The first prototype used intfloat/multilingual-e5-base to embed each sentence and a user-provided target-domain description. Cosine similarity and a configurable threshold determined whether a record was relevant.
+TelCo-QA is a framework designed to evaluate the quality of Telugu-English code-mixed datasets across five dimensions: language and script usage, transliteration consistency, code-mix naturalness, annotation availability, and domain representativeness.
 
-This approach was investigated using Sports as the target domain. The result was only 3 relevant records out of 7,223 at the selected threshold. Reviewing the saved record-level results showed that clearly sports-related sentences often had similarity margins just below the cutoff. Lowering the cutoff increased the number of selected records, but also admitted general or template-like sentences.
+The framework provides individual metric reports to help identify dataset strengths, inconsistencies, and areas requiring improvement.
 
-Decision: Do not use a single embedding-similarity threshold as the final domain classifier. The threshold was too sensitive and did not reliably distinguish the target domain from general conversational content.
-2. Supervised TF-IDF + Logistic Regression experiment
-The dataset already contained topic labels, so a supervised baseline was trained using:
-- Input: text
-- Target: topic
-- Features: word TF-IDF and character TF-IDF n-grams
-- Classifier: Logistic Regression
-- Split: group-aware train/test split using normalized text to reduce duplicate leakage
-The experiment used 5,795 training records and 1,428 test records. It achieved 98.88% test accuracy against the existing topic labels.
+## Evaluation Metrics
 
-However, an interactive test exposed a limitation: a clearly movie-related opinion written in informal romanized Telugu was predicted as General. A sports sentence with explicit vocabulary was classified correctly.
+| Metric | Name | Description |
+|---|---|---|
+| **01** | Language and Script Usage | Profiles language and script distribution using IndicLID, script detection, language identification coverage, confidence, and Unicode validation. |
+| **02** | Transliteration Consistency | Identifies potential transliteration variations using character-level similarity, phonetic similarity, contextual similarity, and variation clustering. Evaluates consistency through approved variation clusters. |
+| **03** | Code-Mix Naturalness | Evaluates code-mixed text using language identification coverage, switching stability, script compatibility, repetition, and text structure. |
+| **04** | Annotation Availability | Measures the completeness and availability of annotation-related columns and calculates record-level annotation coverage. |
+| **05** | Domain Representativeness | Analyses domain distribution using Yama-Indic classification, domain diversity, concentration, distribution alignment, and target-domain representation. |
 
-Interpretation: The high test accuracy measured agreement with the dataset's existing labels. It did not independently establish that the model understood every sentence's domain correctly. The model could reproduce existing label patterns and mistakes.
+## Metric Methodologies
 
-Decision: Keep this classifier as an experiment/baseline, but do not treat its test accuracy as proof of domain correctness.
-3. Pretrained multilingual zero-shot classification (current prototype)
-The current Metric 05 prototype uses a pretrained multilingual zero-shot sequence-classification model:
+### Metric 01 — Language and Script Usage
+- Uses AI4Bharat IndicLID FTN and FTR models for language identification.
+- Analyses script-consistent text segments rather than treating sentence-level predictions as individual token predictions.
+- Profiles language distribution, script distribution, token lengths, and Unicode validity.
+- Reports descriptive measures separately instead of combining them into an unverified accuracy score.
 
-Horizon-Labs/multilingualzeroshot-small
+### Metric 02 — Transliteration Consistency
+- Discovers potential spelling variations among Romanized Telugu words.
+- Uses character n-gram, edit-distance, phonetic, and contextual similarity.
+- Filters likely English-word matches and groups approved transliteration variations.
+- Calculates consistency using variation-cluster statistics.
 
-The model compares each sentence with descriptive candidate labels for the seven domains. It assigns the highest-scoring category without requiring additional labelled training examples.
+### Metric 03 — Code-Mix Naturalness
+Evaluates five components:
+1. Language Identification Coverage
+2. Switching Stability
+3. Script Compatibility
+4. Repetition
+5. Text Structure
 
-For the selected target domain, the metric counts records predicted into that category and calculates:
+The component measurements are combined to produce an overall naturalness score and quality tier.
 
-Target-domain share (%) = records predicted in target domain / non-empty evaluated records × 100
+### Metric 04 — Annotation Availability
+- Automatically detects annotation-related columns using column-name patterns.
+- Excludes annotation metadata fields that do not contain actual labels.
+- Calculates column-wise availability and record-level completeness.
+- Assigns High, Medium, and Low quality tiers.
 
-The record-level output includes the predicted domain, prediction score, and scores for each candidate category. The report also includes the predicted distribution across all seven categories and, when available, a diagnostic comparison with the existing topic labels.
-How to run
-From the repository root, install the required packages in the project's virtual environment:
-pip install transformers torch
-Run Metric 05 for Sports:
-python src/metrics/metric_05_domain_representativeness.py --domain "Cricket & Sports"
-To evaluate another supported category, replace the domain value with one of the seven category names.
+**Note:** This metric measures annotation availability, not annotation correctness or inter-annotator reliability.
 
-The pretrained model is downloaded and cached on its first run. Subsequent runs can use the local cache.
-Outputs
-The script writes domain-specific outputs under outputs/:
-- metric_05_zero_shot_<domain>_records.csv — record-level predicted categories and scores
-- metric_05_zero_shot_<domain>_report.json — summary, predicted domain distribution, and limitations
-Interpretation and limitations
-This is a model-estimated domain composition. It is not, by itself, proof of statistical representativeness of a real-world population. A representativeness claim requires a defined reference population or expected domain distribution.
+### Metric 05 — Domain Representativeness
+- Uses the Yama-Indic model to classify records into predefined domains.
+- Supports both labelled and unlabelled datasets.
+- Uses existing domain labels as the primary source when available, with Yama predictions retained for comparison.
+- For unlabelled datasets, uses Yama-assigned labels to calculate domain distribution.
 
-Zero-shot model scores are not calibrated probabilities of correctness. Performance may be affected by informal romanized Telugu, spelling variation, slang, short sentences, candidate-label wording, and sentences that cover multiple domains. The current prototype uses single-label classification, so each record receives one main category.
+Key measurements include:
+- Normalized Domain Diversity Score (NDDS)
+- Herfindahl-Hirschman Index (HHI)
+- Domain Concentration Index (DCI)
+- Domain Distribution Alignment (DDA)
+- Target Domain Balance Score
 
-Predictions should be inspected on representative examples before the metric is treated as validated. The existing topic labels are useful for comparison but are not independent ground truth.
-Current status
-Metric 05 is a zero-shot prototype. Its outputs are suitable for exploratory domain-distribution analysis and later integration testing. Validation and final aggregation decisions remain separate from the classifier's raw predictions.
-## Metric 4 � Annotation Reliability (In Progress) - 24-11-2026
+## Input Requirements
 
-- **Objective:** Verify the availability and reliability of existing dataset annotations using Yama.
-- **Annotation availability:** The dataset contains sentiment and topic labels.
-- **Verification approach:** Yama independently predicts labels from the text, and its predictions are compared against the existing annotations.
-- **Sample evaluation:** Tested 25 records for sentiment and 25 records for topic.
-- **Yama prediction coverage:**
-  - Sentiment: 15/25 predictions (60%); 10 blank predictions.
-  - Topic: 17/25 predictions (68%); 8 blank predictions.
-  - Combined: 32/50 predictions (64%); 18 blank predictions.
-- **Observation:** Yama's non-blank predictions appeared reasonably accurate during the limited sample inspection. However, several predictions were returned blank, requiring further investigation.
-- **Current status:** Sample testing completed. Prediction extraction and blank-output handling need to be investigated before full-dataset evaluation.
-- **Data integrity:** Existing annotations are preserved. Disagreements are treated as review candidates and are not automatically corrected.
-- **Scoring approach:** Annotation availability and Yama prediction coverage are reported separately. Agreement is calculated among non-blank predictions. Datasets without applicable annotations receive a score of 0 for this metric and are excluded from the overall quality score aggregation.
+The metrics support CSV and Excel datasets, subject to the individual metric's requirements.
 
+- **Text column:** Required for text-based analysis. Defaults to `text`.
+- **Record ID:** Optional. Defaults to `id` where supported.
+- **Script column:** Optional for Metric 01.
+- **Annotation columns:** Automatically detected by Metric 04.
+- **Domain-label column:** Optional for Metric 05.
 
-## Progress Update - 25 November 2026
+Column names can be adjusted in the respective metric configurations.
 
-### Metric 4 - Annotation Reliability
-- Implemented Yama-based annotation verification using the LatentAILabs/yama-indic model.
-- Detected annotation availability across the sentiment and topic columns.
-- Updated the evaluation to calculate reliability using only non-abstained Yama predictions.
-- Abstentions are excluded from the reliability score denominator.
-- Tested the metric on 50 records per annotation column (100 annotation cells).
-- Sample results: 88.0% prediction coverage, 80.68% agreement among predictions, 12 abstentions, and 0 unparsed responses.
-- Preserved the original dataset annotations; mismatches remain candidates for manual review.
-- Sample runs are excluded from the overall dataset quality score.
+## Technologies Used
 
+- **Language:** Python
+- **Data Processing:** Pandas, NumPy
+- **NLP and Language Identification:** IndicLID, FastText
+- **Transliteration Analysis:** Character n-grams, edit distance, phonetic and contextual similarity
+- **Domain Classification:** Yama-Indic
+- **Machine Learning:** Scikit-learn
+- **Environment:** Jupyter Notebook / Google Colab
+
+## Project Status
+
+| Component | Status |
+|---|---|
+| Metric 01 — Language and Script Usage | Implemented |
+| Metric 02 — Transliteration Consistency | Implemented |
+| Metric 03 — Code-Mix Naturalness | Implemented |
+| Metric 04 — Annotation Availability | Implemented |
+| Metric 05 — Domain Representativeness | Implemented |
+| Master Evaluation Engine | Pending |
+| Unified Reporting | Pending |
+| User Interface / Dashboard | Planned |
+
+## Future Development
+
+- Integrate all five metrics into a unified evaluation pipeline.
+- Standardize metric input and output formats.
+- Develop an overall dataset quality score and consolidated recommendations.
+- Build an interactive dashboard for dataset uploads and report visualization.
+- Improve automation, reproducibility, and evaluation efficiency.
+
+---
+
+**TelCo-QA — Evaluating the quality of Telugu-English code-mixed datasets.**

@@ -112,24 +112,17 @@ def test_integrated_indiclid(tmp_path):
 
 @pytest.mark.skipif(os.getenv("TELCO_YAMA") != "1", reason="requires cached Yama")
 def test_integrated_yama(tmp_path):
-    for column, target in [("topic", "General"), (None, "education")]:
-        opt = Options(domain=column, target=target, model_limit=32)
-        run = evaluate(DATASET_PATH, metrics=["M05"], options=opt, output=tmp_path)
-        result = run["results"]["M05"]
-        assert result["status"] == "evaluated", result["warnings"]
-        assert result["coverage"]["successful_predictions"] == 32
-        values = result["measurements"]
-        if column:
-            assert values["agreement"]["value"] == 87.5
-            assert values["agreement"]["denominator"] == 24
-            assert values["target_balance"]["value"] == pytest.approx(12.5)
-        else:
-            counts = {row["domain"]: row["record_count"] for row in result["details"]["distribution"]}
-            assert counts == {"entertainment": 9, "sports": 7, "general": 7, "other": 2, "food": 2,
-                              "technology": 2, "travel": 1, "social_issues": 1, "education": 1}
-        for key, pair in {"ndds": (88.53, 84.95), "dda": (71.88, 61.46),
-                          "dci": (23.05, 18.95)}.items():
-            assert values[key]["value"] == pytest.approx(pair[0 if column else 1], abs=0.0051)
+    opt = Options(domain_mode="yama", target="education", model_limit=32)
+    run = evaluate(DATASET_PATH, metrics=["M05"], options=opt, output=tmp_path)
+    result = run["results"]["M05"]
+    assert result["status"] == "evaluated", result["warnings"]
+    assert result["coverage"]["successful_predictions"] == 32
+    counts = {row["domain"]: row["record_count"] for row in result["details"]["distribution"]
+              if row["record_count"]}
+    assert counts == {"entertainment": 9, "sports": 7, "general": 7, "other": 2, "food": 2,
+                      "technology": 2, "travel": 1, "social_issues": 1, "education": 1}
+    for key, expected in {"ndds": 84.95, "dda": 61.46, "dci": 18.95}.items():
+        assert result["measurements"][key]["value"] == pytest.approx(expected, abs=0.0051)
 
 
 def test_second_workbook(tmp_path):
@@ -179,14 +172,17 @@ def test_domain_fixture(tmp_path, monkeypatch):
     path.write_text("text,topic\nsports,sports\nsports,sports\n,sports\nsports,general\ngeneral,\n")
     result = evaluate(path, metrics=["M05"], options=Options(domain="topic", target="general"),
                       output=tmp_path)["results"]["M05"]
-    assert result["measurements"]["agreement"]["value"] == pytest.approx(200 / 3)
+    assert "agreement" not in result["measurements"]
+    assert result["measurements"]["ndds"]["value"] == pytest.approx(81.12781245)
     assert result["measurements"]["target_balance"]["value"] == 50
     assert result["measurements"]["dda"]["value"] == 75
     assert result["coverage"]["primary_rows"] == 4
-    pending = evaluate(path, metrics=["M05"], options=Options(model_limit=2), output=tmp_path)
-    assert pending["status"] == "pending_target"
-    assert pending["results"]["M05"]["details"]["domains"] == ["sports"]
-    assert pending["results"]["M05"]["coverage"]["sample_rows"] == 2
+    run = evaluate(path, metrics=["M05"], options=Options(model_limit=2), output=tmp_path)
+    assert run["status"] == "complete"
+    generated = run["results"]["M05"]
+    assert "sports" in generated["details"]["domains"]
+    assert generated["coverage"]["sample_rows"] == 2
+    assert any("fallback" in warning for warning in generated["warnings"])
 
 
 def test_blocked_candidates_match_dense_reference():

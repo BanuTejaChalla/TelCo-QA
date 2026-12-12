@@ -2,7 +2,9 @@
 
 Validated on Windows x64, 2026-12-12, using the Phase 2 reference at `95bd4b4`. See [architecture and result schema](ARCHITECTURE.md), [reference environment and hashes](BASELINE_VALIDATION.md) and [review provenance](../data/reviews/metric_02/README.md).
 
-## Results
+## Historical Phase 3 results
+
+Phase 3.1B supersedes the sampled existing-label workflow below. Agreement remains a notebook experiment. Current M05 usage is documented in [architecture](ARCHITECTURE.md).
 
 **42 distinct passing tests across two runtimes** comprise the existing 24 validated checks and 18 new integration cases. The core suite with sample inference enabled passed 41, skipped two and reported no warnings in 221.06 seconds. The separate Python 3.12 notebook smoke selector passed in 19.19 seconds. The only remaining unexecuted test is the optional full IndicLID workbook inference. Neither model ran on a full workbook.
 
@@ -60,7 +62,7 @@ $py = '.\.venv\Scripts\python.exe'
 
 **M01** uses the separate [Phase 2 Python 3.12 setup and binaries](BASELINE_VALIDATION.md#reproduce-the-isolated-indiclid-setup). Keep the pinned FastText and NumPy pair there. The worker defaults to `data/external/indic-venv` and the FTN/FTR directories below `data/external/indiclid-v1`. Overrides are `--indic-python`, `--ftn`, `--ftr` or TELCO_INDIC_PYTHON, TELCO_FTN, TELCO_FTR. The worker checks the binary hashes because the filenames are identical.
 
-**M05** runs in the tested core environment with optional inference dependencies. For a fresh installation use the tested versions below. Supply a trusted local snapshot containing weights, encoder configuration and tokenizer. The default cache location follows the Phase 2 layout. Override with `--yama-path`. The reference snapshot was already cached. The engine does not install dependencies or initiate downloads.
+**M05** in Yama mode runs in the tested core environment with optional inference dependencies. For a fresh installation use the tested versions below. Supply a trusted local snapshot containing weights, encoder configuration and tokenizer. The default cache location follows the Phase 2 layout. Override with `--yama-path`. The reference snapshot was already cached. The engine does not install dependencies or initiate downloads.
 
 ```powershell
 & $py -m pip install thx01==1.0.0 torch==2.15.0 transformers==5.23.0 huggingface-hub==2.4.0 safetensors==0.8.0
@@ -79,7 +81,7 @@ $env:HF_HUB_OFFLINE = '1'
 & $py -B main.py --input sample.csv --text message --source-id key --annotations sentiment intent --metrics M04 M03
 ```
 
-The last example assumes a custom file. Omit `--domain` to classify without supplied labels. Omit `--target` to discover the available choices in `results.M05.details.domains` and receive pending_target. Rerun with the chosen target to obtain all measures. The default output is `outputs/runs/<UUID>/manifest.json` beside a record index and per-metric CSV directories. Use `--output` to choose another parent.
+The last example assumes a custom file. Omit `--domain` to classify without supplied labels. Omit `--target` for a complete general evaluation. Use `score_target` with `results.M05.details.distribution` to switch targets without inference. The default output is `outputs/runs/<UUID>/manifest.json` beside a record index and per-metric CSV directories. Use `--output` to choose another parent.
 
 ### Review continuation
 

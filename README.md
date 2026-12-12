@@ -7,14 +7,14 @@ The framework provides individual metric reports to help identify dataset streng
 
 ## Run the unified evaluation engine
 
-From the repository root in PowerShell, use the [environment setup and validation guide](docs/INTEGRATION_VALIDATION.md). The first command runs the three local metrics. The second adds the isolated IndicLID worker and cached Yama provider.
+From the repository root in PowerShell, use the [environment setup and validation guide](docs/INTEGRATION_VALIDATION.md). The first command runs the three local metrics. The second adds the isolated IndicLID worker and evaluates all existing topic labels.
 
 ```powershell
 .\.venv\Scripts\python.exe -B main.py --metrics M04 M03 M02
 .\.venv\Scripts\python.exe -B main.py --domain topic --target General --model-limit 32
 ```
 
-Each call writes a new manifest and CSV reports under `outputs/runs/`. M01 and M05 default to the first 32 rows. M02 can require review. Use `--help` for column mappings, models and output options. The [Python interface](docs/ARCHITECTURE.md) returns the same manifest.
+Each call writes a new manifest and CSV reports under `outputs/runs/`. M01 and Yama inference default to the first 32 rows. M02 can require review. Use `--help` for column mappings, models and output options. The [Python interface](docs/ARCHITECTURE.md) returns the same manifest.
 
 ### Preview a dataset without scoring
 
@@ -28,7 +28,7 @@ Run `python main.py --input sample.csv --profile-only` to see text counts, dupli
 | **02** | Transliteration Consistency | Identifies potential transliteration variations using character-level similarity, phonetic similarity, contextual similarity, and variation clustering. Evaluates consistency through approved variation clusters. |
 | **03** | Code-Mix Naturalness | Evaluates code-mixed text using language identification coverage, switching stability, script compatibility, repetition, and text structure. |
 | **04** | Annotation Availability | Measures the completeness and availability of annotation-related columns and calculates record-level annotation coverage. |
-| **05** | Domain Representativeness | Analyses domain distribution using Yama-Indic classification, domain diversity, concentration, distribution alignment, and target-domain representation. |
+| **05** | Domain Representativeness | Analyses domain distribution using existing labels or Yama-Indic classification, domain diversity, concentration, distribution alignment, and target-domain representation. |
 
 ## Metric Methodologies
 
@@ -63,10 +63,10 @@ The component measurements are combined to produce an overall naturalness score 
 **Note:** This metric measures annotation availability, not annotation correctness or inter-annotator reliability.
 
 ### Metric 05 — Domain Representativeness
-- Uses the Yama-Indic model to classify records into predefined domains.
-- Supports both labelled and unlabelled datasets.
-- Uses existing domain labels as the primary source when available, with Yama predictions retained for comparison.
-- For unlabelled datasets, uses Yama-assigned labels to calculate domain distribution.
+- `--metrics M05 --domain-mode existing --domain topic` counts every nonblank label without loading a model. Any category names are accepted.
+- `--metrics M05 --domain-mode yama --model-limit 32` generates separate predictions even if a domain column exists. Without an explicit mode, supplying `--domain` selects existing labels and omitting it selects Yama.
+- Add `--target General` for target measures when General is available. Otherwise omit the target for general statistics. See [the Python API](docs/ARCHITECTURE.md) for switching targets without repeating inference.
+- Uniform coverage can suit a broad corpus. A specialist corpus may intentionally concentrate on one domain.
 
 Key measurements include:
 - Normalized Domain Diversity Score (NDDS)

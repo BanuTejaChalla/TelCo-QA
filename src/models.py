@@ -90,31 +90,25 @@ def load_yama(path):
     return thx01.load(str(path.resolve()), device="cpu")
 
 
-def domain(data, opt, folder, result):
+def generate_domains(data, opt, folder, result):
+    """Acquire only model labels, preserving failed attempts in the row report."""
     import pandas as pd
-    from .metrics.yama_indic import distribution, predict, question
+    from .metrics.yama_indic import predict, question
 
     frame = sample(data, opt, result)
-    labelled = opt.domain is not None
-    existing = []
-    if labelled:
-        if opt.domain not in frame or opt.domain == opt.text:
-            raise ValueError("Provide a domain column distinct from text")
-        labels = frame[opt.domain].dropna().astype(str).str.strip()
-        labels = labels[labels.ne("")]
-        existing = sorted(labels.unique().tolist())
-        if len(existing) < 2:
-            raise ValueError("M05 labelled mode requires at least two distinct domains in the sample")
-    prompt, mapping = question(existing)
+    result.coverage["unsampled_rows"] = len(data.frame) - len(frame)
     path = Path(opt.yama_path or DEFAULT_YAMA)
     agent = load_yama(path)
-    rows, fallbacks = predict(frame[opt.text], agent, prompt, mapping)
-    if labelled:
-        rows["original_domain"] = frame[opt.domain]
+    rows, fallbacks = predict(frame[opt.text], agent, *question([]))
     rows.to_csv(folder / "records.csv", index=False)
-    successful = rows[rows.prediction_status.eq("success")].copy()
+    successful = rows[rows.prediction_status.eq("success")]
+    result.details.update(model="LatentAILabs/yama-indic", snapshot=path.name)
     result.coverage.update(prediction_counts=rows.prediction_status.value_counts().to_dict(),
-                           successful_predictions=len(successful))
+                           attempted_rows=int(rows.prediction_status.ne("empty_text").sum()),
+                           successful_predictions=len(successful),
+                           inference_coverage_pct=100 * len(successful) / len(rows),
+                           missing_labels=len(rows) - len(successful),
+                           evaluated_rows=len(successful), primary_rows=len(successful))
     if successful.empty:
         raise RuntimeError("No successful Yama predictions. Inspect records.csv")
     if fallbacks:
@@ -124,29 +118,48 @@ def domain(data, opt, folder, result):
     confidence = pd.to_numeric(successful.yama_confidence, errors="coerce").dropna()
     result.measure("mean_confidence", float(confidence.mean()) if len(confidence) else None,
                    "raw score", len(confidence), "numeric successful predictions")
-    if labelled:
-        comparable = successful.dropna(subset=["original_domain", "yama_domain_label"]).copy()
-        comparable["match"] = (comparable.original_domain.astype(str).str.strip().str.lower()
-                               == comparable.yama_domain_label.astype(str).str.strip().str.lower())
-        comparable.to_csv(folder / "comparison.csv", index=False)
-        result.measure("agreement", float(comparable.match.mean() * 100) if len(comparable) else None,
-                       "percent", len(comparable), "comparable label pairs")
-        result.coverage["comparable"] = len(comparable)
-        primary = labels
+    return successful.yama_domain_label
+
+
+def domain(data, opt, folder, result):
+    from .metrics.yama_indic import (available_domains, clean_labels, general_statistics,
+                                     resolve_target, score_target)
+
+    mode = opt.domain_mode
+    if mode is None:
+        mode = "existing" if opt.domain is not None else "yama"
+    result.coverage["label_source"] = mode
+    if mode == "existing":
+        if opt.domain not in data.frame or opt.domain == opt.text:
+            raise ValueError("Select an existing --domain column distinct from text")
+        original = data.frame[opt.domain]
+        data.keys().to_frame().assign(original_domain=original).to_csv(folder / "records.csv", index=False)
+        primary = clean_labels(original)
+        domains = available_domains(primary)
+        result.coverage.update(evaluated_rows=len(primary), primary_rows=len(primary),
+                               missing_labels=len(original) - len(primary), inference_coverage_pct=None)
+        result.details.update(primary_source="original labels", domain_column=opt.domain)
+    elif mode == "yama":
+        domains = available_domains()
+        result.details["primary_source"] = "Yama predictions"
     else:
-        primary = successful.yama_domain_label.dropna().astype(str)
-    available = sorted(primary.unique().tolist())
-    target = next((x for x in available if opt.target and x.lower() == opt.target.strip().lower()), None)
-    if target is None:
-        result.status = "pending_target"
-        result.warnings.append("Choose --target from details.domains to compute target measures.")
-    table, measures = distribution(primary.to_frame("primary_domain"), target)
+        raise ValueError("domain_mode must be existing or yama")
+
+    target = resolve_target(opt.target, domains) if opt.target is not None else None
+    result.details.update(label_source=mode, domains=domains, target=target)
+    if mode == "yama":
+        primary = generate_domains(data, opt, folder, result)
+    elif primary.empty:
+        result.status = "not_applicable"
+        result.warnings.append("No nonblank domain labels. Select --domain-mode yama to classify text.")
+        return
+
+    table, measures = general_statistics(primary, taxonomy=domains)
+    if target is not None:
+        measures.update(score_target(table, target))
     table.to_csv(folder / "distribution.csv", index=False)
-    result.details.update(model="LatentAILabs/yama-indic", snapshot=path.name, domains=available,
-                          primary_source="original labels" if labelled else "Yama predictions",
-                          target=target, dominant=table.iloc[0].domain,
-                          distribution=table.to_dict(orient="records"))
-    result.coverage["primary_rows"] = len(primary)
+    result.details.update(dominant=table.iloc[0].domain, distribution=table.to_dict(orient="records"),
+                          interpretation="Equal shares describe uniformity, not universal dataset quality.")
     units = {"hhi": "index", "target_gap": "percentage points", "target_ratio": "ratio",
              "target_count": "records", "additions_for_dominance": "records", "entropy": "nats"}
     for name, value in measures.items():

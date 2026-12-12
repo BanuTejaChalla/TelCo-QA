@@ -177,11 +177,35 @@ def predict(frame, agent, prompt, mapping):
     return pd.DataFrame(rows), fallback_batches
 
 
-def distribution(primary_df, primary_target):
-    """Target measures are returned only for an explicitly selected observed label."""
-    domain_counts = primary_df["primary_domain"].value_counts()
+def clean_labels(labels):
+    """Trim for counting only. Never modify the original column."""
+    values = pd.Series(labels).dropna().astype(str).str.strip()
+    return values[values.ne("")]
 
-    total_primary = len(primary_df)
+
+def available_domains(labels=None):
+    """Pass a selected column for existing labels, or omit for the Yama prompt."""
+    return list(YAMA_DOMAINS) if labels is None else sorted(clean_labels(labels).unique().tolist())
+
+
+def resolve_target(target, domains):
+    name = target.strip()
+    if name in domains:
+        return name
+    matches = [d for d in domains if d.casefold() == name.casefold()]
+    if len(matches) == 1:
+        return matches[0]
+    raise ValueError(f"Unknown or ambiguous M05 target {target!r}. Choose from {domains}")
+
+
+def general_statistics(labels, *, taxonomy=None):
+    """Compute uniformity over observed categories before displaying unused choices."""
+    labels = clean_labels(labels)
+    if labels.empty:
+        raise ValueError("No valid domain labels")
+    domain_counts = labels.value_counts()
+
+    total_primary = len(labels)
     observed_domains = list(domain_counts.index)
     k = len(observed_domains)
 
@@ -245,8 +269,27 @@ def distribution(primary_df, primary_target):
 
     measures = dict(ndds=float(ndds), hhi=float(hhi), dci=float(dci), dda=float(dda),
                     equal_share=equal_share_benchmark, entropy=float(shannon_entropy))
-    if primary_target is None:
-        return distribution_df, measures
+    if taxonomy is not None:
+        if not set(observed_domains).issubset(taxonomy):
+            raise ValueError("Domain labels outside the supplied taxonomy")
+        unused = [name for name in taxonomy if name not in domain_counts]
+        if unused:
+            zeros = pd.DataFrame(dict(domain=unused, record_count=0, percentage=0.0))
+            distribution_df = pd.concat([distribution_df, zeros], ignore_index=True)
+    return distribution_df, measures
+
+
+def score_target(distribution, target):
+    """Rescore a table or manifest distribution without reading data or running Yama."""
+    distribution_df = pd.DataFrame(distribution)
+    domain_counts = distribution_df.set_index("domain")["record_count"]
+    primary_target = resolve_target(target, domain_counts.index.tolist())
+    total_primary = int(domain_counts.sum())
+    k = int((domain_counts > 0).sum())
+    if not k:
+        raise ValueError("No observed domains to score")
+    equal_share_benchmark = 100 / k
+    measures = {}
     target_count = int(
         domain_counts.get(primary_target, 0)
     )
@@ -307,4 +350,12 @@ def distribution(primary_df, primary_target):
                     target_gap=target_representation_gap, target_ratio=target_representation_ratio,
                     target_balance=target_domain_balance_score,
                     additions_for_dominance=records_to_become_uniquely_dominant)
-    return distribution_df, measures
+    return measures
+
+
+def distribution(primary_df, primary_target=None, *, taxonomy=None):
+    """Compatibility entry point for callers with a primary_domain column."""
+    table, measures = general_statistics(primary_df["primary_domain"], taxonomy=taxonomy)
+    if primary_target is not None:
+        measures.update(score_target(table, primary_target))
+    return table, measures

@@ -16,7 +16,7 @@ METHODS = {
     "M03": ("Code-mix naturalness", "V1"),
     "M02": ("Hybrid reviewed-cluster entropy", "7c40028"),
     "M01": ("IndicLID", "V5"),
-    "M05": ("Yama-Indic domain representativeness", "287eb06"),
+    "M05": ("Domain representativeness", "3.1B"),
 }
 DEFAULT_OUTPUT = PROJECT_ROOT / "outputs/runs"
 
@@ -35,6 +35,7 @@ class Options:
     ftn: str | None = None
     ftr: str | None = None
     yama_path: str | None = None
+    domain_mode: str | None = None
 
 
 @dataclass

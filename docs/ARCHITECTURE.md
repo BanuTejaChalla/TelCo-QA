@@ -14,7 +14,7 @@ main.py → src.engine.evaluate ← Python clients
                 ├─ M03 V1 evaluate_frame
                 ├─ M02 hybrid functions + src.reviews
                 ├─ M01 src.models → src.indic_worker → indiclid_v5
-                └─ M05 src.models → yama_indic + local thx01
+                └─ M05 src.models → yama_indic (local thx01 only for generated labels)
                 │
         manifest.json + records.csv + per-metric CSV files
 ```
@@ -42,7 +42,7 @@ Omit metrics to request all five in order M04, M03, M02, M01, M05. Supply a list
 - Use the dataset digest, worksheet and one-based data-row position together for a stable join. `records.csv` maps record_id to source_id when available. Duplicate and missing source IDs remain permissible. The original workbook is the source of record. Reports do not duplicate all original columns.
 - Phase 3.1A requires only a text column with at least one nonblank value before creating any run, including M04-only runs. Exact manual mapping wins, then the literal header `text`, then a single suggested header. Suggestions use common names and, if none match, multiword strings in the first 100 rows outside recognized metadata. Ambiguous or missing choices require explicit mapping. Optional fields stay optional. M05 uses unlabelled mode when domain is omitted.
 - `read_source(path, text_column="body").profile` and `profile_dataset(frame, text_column="body")` return JSON-ready counts and suggestions. The manifest includes `dataset.profile`. Missing and whitespace-only cells count as empty. Duplicates are exact nonblank repeats after the first, respecting case and spacing. The rate is duplicates divided by valid text rows (0–1). Catch `DatasetValidationError` for a display message and mapping hints in `.suggestions`.
-- M01 and M05 use the first `model_limit` rows in source order, default 32. Labelled M05 derives its choices from that sample. The other metrics always see all input rows. Coverage, scores and targets must be interpreted on each method's own population.
+- M01 and generated M05 labels use the first `model_limit` rows in source order, default 32. Existing-label M05 counts the entire selected column. The other metrics always see all input rows. Coverage, scores and targets must be interpreted on each method's own population.
 
 ## Result schema 1
 
@@ -59,7 +59,7 @@ Under `outputs/runs/<run_id>/` or a supplied parent, the engine writes the manif
 | coverage | Input size plus method-specific evaluated, sample, eligible, pending, excluded or comparable counts |
 | warnings, details, reports | Human-readable limitations or errors, native summaries/provenance, and run-relative files at their natural grain |
 
-`evaluated` indicates successful computation. `not_applicable` covers absence of annotation fields or eligible reviewed groups. `pending_review` preserves remaining M02 work. `pending_target` preserves M05 distribution results while awaiting a valid observed target. `blocked` indicates a missing file or dependency. `failed` records validation or execution errors. Each handler runs behind its own exception boundary. A uniform evaluated run is complete, mixed states are partial and other uniform runs retain their common state. Inspect individual statuses before interpreting a result. The CLI returns 1 for any blocked or failed metric, 2 for argument or input errors, otherwise 0, including pending work.
+`evaluated` indicates successful computation. `not_applicable` covers absence of annotation fields or eligible reviewed groups. `pending_review` preserves remaining M02 work. `blocked` indicates a missing file or dependency. `failed` records validation or execution errors. Each handler runs behind its own exception boundary. A uniform evaluated run is complete, mixed states are partial and other uniform runs retain their common state. Inspect individual statuses before interpreting a result. The CLI returns 1 for any blocked or failed metric, 2 for argument or input errors, otherwise 0, including pending work.
 
 ## Implementation details
 
@@ -71,6 +71,22 @@ The versioned review requires the exact baseline file hash, first worksheet Shee
 
 **M01.** The core process checks FTN/FTR hashes and launches the configured Python executable with a JSON request on stdin. Only sample IDs, text and optional script cross the process boundary. The worker checks its runtime, loads local models and returns the notebook summary with runtime and denominators. CSVs contain record, token and segment detail when present. Raw text spans and model confidence are preserved. No clipping or heuristic fallback.
 
-**M05.** The local CPU provider loads only when requested. The notebook prompts, domain-key mapping, batch size 64, per-row fallback and distribution arithmetic live in reusable functions. Original nonblank labels remain primary in labelled mode even for empty text. Unlabelled mode uses successful mapped choices. At least one prediction must succeed. Records, distribution and optional comparison are exported. Invalid or absent targets leave the global distribution available. Repeating a run recomputes inference. Model checkpoint reuse and a dashboard are outside this release.
+**M05 (3.1B).** `Options(domain_mode="existing", domain="topic")` bypasses inference, including for a single category. Missing and whitespace-only labels are excluded. Surrounding whitespace is trimmed only for analysis. Labels on blank-text rows count. An entirely empty label column yields `not_applicable`. `domain_mode="yama"` ignores any supplied column and uses the fixed 12-choice notebook prompt, 64-row batches and single-row fallback. Omitting the mode selects existing labels with a column and Yama otherwise.
+
+`M05/records.csv` carries either raw existing labels or separate model predictions keyed by record ID. Coverage gives the label source, evaluated rows and missing labels within the chosen population. Generated coverage includes attempted rows, status counts and successes as a percentage of sampled rows. Unsampled rows are separate. No successful predictions means failure. The original agreement experiment remains in [Metric5 cell 2](../notebooks/Metric5.ipynb) and its notebook tests.
+
+```python
+from src.engine import Options, evaluate
+from src.metrics.yama_indic import available_domains, score_target
+
+yama_choices = available_domains()  # Yama prompt, including unseen categories
+# For supplied labels use available_domains(frame["topic"]).
+run = evaluate(metrics=["M05"], options=Options(domain="topic"))
+details = run["results"]["M05"]["details"]  # also available from saved manifest JSON
+choices = details["domains"]
+scores = score_target(details["distribution"], choices[0])
+```
+
+`general_statistics(labels, taxonomy=choices)` returns a table and general measures. Zero-count categories appear in the table for target selection. Only observed categories contribute to the equal-share reference and diversity formulas. DDA describes uniformity, whose desirability depends on the corpus purpose. Omitted targets now yield an evaluated distribution without target measures. Invalid targets fail M05 before inference. Exact spelling wins, followed by an unambiguous case-insensitive match.
 
 Run artifacts can contain sensitive input fragments, labels, probabilities and reviews. Keep them private and outside source control.

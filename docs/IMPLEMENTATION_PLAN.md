@@ -1,34 +1,36 @@
 # Integration and dashboard plan
 
-**Proposed work only.** This audit ends with documentation. No phases below have been implemented. Use [metric specifications](METRIC_SPECIFICATIONS.md) for behavior and [architecture](ARCHITECTURE.md) for proposed interfaces.
+**Phase 2 baseline scope complete · 2026-12-12.** The audit is complete. The five proposed implementations are now the reference methods for baseline testing. See [baseline validation](BASELINE_VALIDATION.md) for commands, measured results, scope and blockers. Phases 3–5 remain proposals. Use [metric specifications](METRIC_SPECIFICATIONS.md) for behavior and [architecture](ARCHITECTURE.md) for proposed interfaces.
 
 ## 1. Resolve method choices and protect evidence
 
-| Decision | Suggested starting point | Reason to confirm |
+| Decision | Phase 2 reference | Scope and open questions |
 |---|---|---|
-| M01 | Offer V3 as an explicitly named local method and V5 as a separate descriptive profile. | V3 depends on script. V5 needs model setup and supplies no composite. |
-| M02 | Preserve the tracked dominant-share baseline. Offer hybrid review and entropy as a distinct method. | Reviewed hybrid input is local. Confirm review ownership, storage, versioning and whether existing pairs can transfer to new datasets. |
+| M01 | V5 IndicLID notebook. | Real FTN/FTR smoke tested in isolated Python 3.12. V3 has a different methodology. |
+| M02 | Hybrid discovery and reviewed-cluster entropy. | Use the versioned [review snapshot](../data/reviews/metric_02/README.md). Dominant share remains historical. |
 | M03 | Preserve V1 and original text. | Normalization can mask the formatting penalties. |
-| M04 | Adopt current availability semantics pending confirmation. | Existing tests expect an obsolete API and treat wholly empty labels differently. Decide whether reliability is a future separate study. |
+| M04 | Current availability API. | No columns gives N/A. Selected but wholly missing labels give evaluated zero. Reliability is outside this baseline. |
 | M05 | Use notebook definitions for the complete measure set. Keep label-based statistics and Yama comparison separately identifiable. | Decide whether to permit label-only runs, target omission, absent targets, alternative reference distributions and single-category inputs. |
 | Delivery | Build the shared engine and CLI first. Defer UI framework and deployment selection. | Confirm local versus hosted processing, data retention, hardware, model access and dashboard audience. |
 
-**Exit check** — Record accepted and deferred methods, feature-specific dependencies, review provenance and expected output semantics. Capture reference fixtures in an isolated location during future authorized work. Never replace original decisions or local M03 edits to establish a baseline.
+**Evidence** — Method choices, dependencies, review fingerprint and test populations are recorded in the validation report. Preserve original decisions and tracked reports as inputs.
 
 ## 2. Establish executable baselines
 
-- Separate core, model and research dependencies. Verify a clean core environment and an isolated V5-compatible runtime. Treat external inference as an opt-in integration test. Record versions, model identifiers and seeds where applicable.
-- Repair test discovery in the implementation phase. `tests/test_naturalness.py` and `tests/test_transliteration.py` are empty. `src/metrics/test_metric_04_annotation_availability.py` imports absent `evaluate_annotation_availability` by a bare module name and asserts old flat keys. Align tests with the agreed contract. Keep interactive demos out of ordinary collection.
-- Run synthetic examples before comparing saved outputs. Reconcile differences by method, input hash, review set and configuration. The [saved values](PROJECT_CONTEXT.md) are cross-checks, not immutable expected results.
+- **Completed** — Added synthetic and workbook checks under `tests/`, repaired the obsolete M04 tests and deferred the demo's thx01 import. Tests direct report writes to temporary directories. The two older empty placeholders remain unused.
+- **Completed** — Replayed M02 with the preserved review and wordfreq, compared M03 with the tracked summary and records, and verified M04 on both workbooks. Tested V5 with controlled responses and the M05 notebook with fixtures, full topic arithmetic and a cached CPU sample in both modes.
+- **Completed** — Created an isolated Python 3.12.16 environment, recorded archive and model hashes and exercised real FTN/FTR on six fixture rows. Preserve the unexpected language predictions and slightly above-one raw scores as observations. Language accuracy remains unvalidated.
+- **Completed** — Versioned all 546 review decisions and verified their hash. Corrected pandas dtype handling only after comparing old and new scorer results. All generated files matched byte for byte. The warning regression is now covered.
+- **Deferred by decision** — Keep the 32-row labelled and unlabelled CPU benchmark. Run full Yama inference only after the unified pipeline is implemented, with an explicit dataset and target selection.
 
-**Exit check** — Core tests collect without model downloads, prompt calls or output overwrites. Each chosen method has a documented reference case and precision rule.
+**Exit check met for the requested scope.** The validation report documents the tested environments, reproducible checks and model limitations. No permission for integration or dashboard work is implied.
 
 ## 3. Unify ingestion, results and deterministic methods
 
 1. Parameterize dataset location and column mappings while retaining the default workbook path. Validate supported formats, missing columns, duplicate IDs and empty inputs. Keep a raw copy and stable row keys.
 2. Establish the shared result and manifest contract. Represent null, inapplicable, pending review and failed states separately. Save results in isolated run directories with explicit schema versions.
-3. Adapt M04 first through its DataFrame API with output disabled. Next wrap M03 sentence evaluation and aggregation, then separate V3 scoring from its workbook reader and fixed writers if selected. Preserve original rounding and tier boundaries.
-4. Add M02 dominant share with an explicit annotation source. Separate hybrid discovery, review exchange and scoring. Confirm the English filter used, validate stale or contradictory decisions and show approval and eligibility counts. Estimate vocabulary memory before dense comparisons.
+3. Adapt M04 through its DataFrame API with output disabled and wrap M03 sentence evaluation and aggregation. Preserve original rounding and tier boundaries. Keep V5 model execution in the optional provider work below.
+4. Separate hybrid discovery, review exchange and scoring. Confirm the English filter used, validate stale or contradictory decisions and show approval and eligibility counts. Estimate vocabulary memory before dense comparisons.
 
 **Exit check** — Both workbooks load without manual source edits. A missing prerequisite affects only the relevant method. Rows retain identity, original spacing and duplicates. Repeated runs cannot overwrite each other.
 
@@ -50,7 +52,9 @@
 
 **Exit check** — CLI and dashboard display the same manifest values, units and denominators. Confirm accessible labels, keyboard operation, readable small-screen tables, partial results and safe export defaults.
 
-## Acceptance cases for future tests
+## Acceptance cases and remaining coverage
+
+This table is a design checklist. Only checks listed in the validation report have execution evidence. Historical V3 and dominant-share examples do not gate the selected methods.
 
 | Area | Fixture and expected behavior under the inspected definitions |
 |---|---|

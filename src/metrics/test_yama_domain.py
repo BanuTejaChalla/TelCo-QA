@@ -7,7 +7,6 @@ This tests one sentence at a time and does not read or modify the dataset.
 """
 
 import time
-import thx01
 
 
 MODEL_NAME = "LatentAILabs/yama-indic"
@@ -40,6 +39,8 @@ DOMAIN_QUESTION = {
 
 
 def main():
+    import thx01
+
     print("=" * 54)
     print("TelCo-QA | Yama Domain Classification Smoke Test")
     print("=" * 54)

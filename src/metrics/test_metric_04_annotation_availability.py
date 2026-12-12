@@ -1,36 +1,48 @@
-"""Basic edge-case tests for Metric 04. Run: pytest -q test_metric_04_annotation_availability.py"""
+"""Regression checks for the current availability API."""
 import pandas as pd
-from metric_04_annotation_availability import evaluate_annotation_availability
+import pytest
 
-def test_fully_labeled():
-    result = evaluate_annotation_availability(pd.DataFrame({"text": ["a", "b"], "sentiment": ["pos", "neg"]}))
-    assert result["annotation_availability_percent"] == 100.0
-    assert result["overall_score_inclusion"] is True
+from src.metrics.metric_04_annotation_availability import (
+    calculate_annotation_availability,
+    get_quality_tier,
+)
 
-def test_partially_labeled():
-    result = evaluate_annotation_availability(pd.DataFrame({"text": ["a", "b", "c"], "intent": ["buy", None, "help"]}))
-    assert result["annotation_availability_percent"] == 66.67
 
-def test_unlabeled_is_zero_but_excluded_from_aggregate():
-    result = evaluate_annotation_availability(pd.DataFrame({"text": ["a", "b"], "source": ["x", "y"]}))
-    assert result["annotation_availability_percent"] == 0.0
-    assert result["status"] == "not_applicable"
-    assert result["overall_score_inclusion"] is False
+@pytest.mark.parametrize("data,expected", [
+    ({"sentiment": ["pos", "neg"]}, 100),
+    ({"intent": ["buy", None, "help"]}, 66.67),
+    ({"label": ["ok", " "]}, 50),
+    ({"labels": [None, ""]}, 0),
+    ({"rating": [False, 0, "N/A", "unlabelled"]}, 50),
+])
+def test_availability(data, expected):
+    summary = calculate_annotation_availability(pd.DataFrame(data))["summary"]
+    assert summary["status"] == "Evaluated"
+    assert summary["overall_score"] == expected
 
-def test_empty_string_is_missing():
-    result = evaluate_annotation_availability(pd.DataFrame({"text": ["a", "b"], "label": ["ok", " "]}))
-    assert result["annotation_availability_percent"] == 50.0
+
+@pytest.mark.parametrize("data", [{"text": ["a"], "label_source": ["manual"]}, {"label": []}])
+def test_not_applicable(data):
+    result = calculate_annotation_availability(pd.DataFrame(data))
+    assert result["summary"]["status"] == "N/A"
+    assert result["summary"]["overall_score"] is None
+
 
 def test_explicit_columns_override_detection():
-    result = evaluate_annotation_availability(
-        pd.DataFrame({"text": ["a"], "custom_target": ["x"]}),
-        annotation_columns=["custom_target"],
-    )
-    assert result["annotation_columns"] == ["custom_target"]
+    df = pd.DataFrame({"topic": [None], "custom": ["x"]})
+    result = calculate_annotation_availability(df, annotation_columns=["custom"])
+    assert result["summary"]["annotation_columns"] == ["custom"]
+    assert result["summary"]["overall_score"] == 100
+    with pytest.raises(ValueError):
+        calculate_annotation_availability(df, annotation_columns=["missing"])
 
 
-def test_detected_but_entirely_empty_annotations_are_not_applicable():
-    result = evaluate_annotation_availability(pd.DataFrame({"text": ["a", "b"], "labels": [None, ""]}))
-    assert result["annotation_availability_percent"] == 0.0
-    assert result["status"] == "not_applicable"
-    assert result["overall_score_inclusion"] is False
+def test_complementary_missing_and_tiers():
+    df = pd.DataFrame({"topic": ["A", None], "sentiment": [None, "positive"]})
+    summary = calculate_annotation_availability(df)["summary"]
+    assert summary["overall_score"] == 50
+    assert summary["records_with_any_annotation"] == 2
+    assert summary["records_with_all_annotations"] == 0
+    assert [get_quality_tier(x) for x in (59.99, 60, 89.99, 90)] == [
+        "Low", "Medium", "Medium", "High"
+    ]

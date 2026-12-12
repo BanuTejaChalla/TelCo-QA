@@ -699,7 +699,8 @@ def run(input_path: str | Path, output_dir: str | Path, config: Config) -> dict:
                     columns=[col for col in preserve_columns if col in reviewed.columns]
                 ).merge(prior_decisions, on="_pair_key", how="left")
                 for col in preserve_columns:
-                    reviewed[col] = reviewed[col].fillna("")
+                    # Empty review fields can be inferred as float64 by read_csv.
+                    reviewed[col] = reviewed[col].astype(object).fillna("")
             reviewed = reviewed.drop(columns=["_pair_key"], errors="ignore")
         else:
             print(

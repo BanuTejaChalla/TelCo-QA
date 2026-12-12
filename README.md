@@ -5,6 +5,17 @@ TelCo-QA is a framework designed to evaluate the quality of Telugu-English code-
 
 The framework provides individual metric reports to help identify dataset strengths, inconsistencies, and areas requiring improvement.
 
+## Run the unified evaluation engine
+
+From the repository root in PowerShell, use the [environment setup and validation guide](docs/INTEGRATION_VALIDATION.md). The first command runs the three local metrics. The second adds the isolated IndicLID worker and cached Yama provider.
+
+```powershell
+.\.venv\Scripts\python.exe -B main.py --metrics M04 M03 M02
+.\.venv\Scripts\python.exe -B main.py --domain topic --target General --model-limit 32
+```
+
+Each call writes a new manifest and CSV reports under `outputs/runs/`. M01 and M05 default to the first 32 rows. M02 can require review. Use `--help` for column mappings, models and output options. The [Python interface](docs/ARCHITECTURE.md) returns the same manifest.
+
 ## Evaluation Metrics
 
 | Metric | Name | Description |
@@ -80,7 +91,7 @@ Column names can be adjusted in the respective metric configurations.
 - **Transliteration Analysis:** Character n-grams, edit distance, phonetic and contextual similarity
 - **Domain Classification:** Yama-Indic
 - **Machine Learning:** Scikit-learn
-- **Environment:** Jupyter Notebook / Google Colab
+- **Environment:** Local Python CLI and API, with reference notebooks
 
 ## Project Status
 
@@ -91,15 +102,12 @@ Column names can be adjusted in the respective metric configurations.
 | Metric 03 — Code-Mix Naturalness | Implemented |
 | Metric 04 — Annotation Availability | Implemented |
 | Metric 05 — Domain Representativeness | Implemented |
-| Master Evaluation Engine | Pending |
-| Unified Reporting | Pending |
+| Master Evaluation Engine | Implemented |
+| Unified Reporting | JSON and CSV |
 | User Interface / Dashboard | Planned |
 
 ## Future Development
 
-- Integrate all five metrics into a unified evaluation pipeline.
-- Standardize metric input and output formats.
-- Develop an overall dataset quality score and consolidated recommendations.
 - Build an interactive dashboard for dataset uploads and report visualization.
 - Improve automation, reproducibility, and evaluation efficiency.
 

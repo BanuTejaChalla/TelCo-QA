@@ -295,6 +295,45 @@ def try_fasttext(tokenized_sentences: list[list[str]], vocab: set[str],
     return model
 
 
+def candidate_cosines(matrix, words, config, block_size=128):
+    """Phase 2 pair union, retaining full-row neighbor ordering with bounded workspace."""
+    from rapidfuzz.distance import Levenshtein
+    from rapidfuzz.process import cdist
+
+    groups = defaultdict(list)
+    for index, word in enumerate(words):
+        groups[phonetic_key(word)].append(index)
+
+    lengths = np.array([len(word) for word in words])
+    pairs = {}
+    for start in range(0, len(words), block_size):
+        end = min(start + block_size, len(words))
+        similarities = cosine_similarity(matrix[start:end], matrix, dense_output=True)
+        # Exact unit-cost Levenshtein, including the original max-length denominator.
+        distances = cdist(words[start:end], words, scorer=Levenshtein.distance, dtype=np.int32)
+        for i in range(start, end):
+            row = similarities[i - start]
+            edit = 1.0 - distances[i - start] / np.maximum(lengths[i], lengths)
+            neighbors = set(np.flatnonzero(
+                (np.abs(lengths - lengths[i]) <= 2) & (edit >= 0.68)
+            ).tolist())
+            neighbors.update(groups[phonetic_key(words[i])])
+            added = 0
+            for j in np.argsort(row)[::-1]:
+                if i == j:
+                    continue
+                if row[j] < config.candidate_score_floor:
+                    break
+                neighbors.add(int(j))
+                added += 1
+                if added >= config.top_k_neighbors:
+                    break
+            neighbors.discard(i)
+            for j in neighbors:
+                pairs.setdefault((min(i, j), max(i, j)), float(row[j]))
+    return pairs
+
+
 def generate_candidates(vocab_df: pd.DataFrame,
                         tokenized_sentences: list[list[str]],
                         config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -323,7 +362,6 @@ def generate_candidates(vocab_df: pd.DataFrame,
         dtype=np.float32,
     )
     matrix = vectorizer.fit_transform(words)
-    sim = cosine_similarity(matrix, dense_output=True)
     freq = dict(zip(roman_df["token"], roman_df["frequency"]))
     contexts = build_contexts(tokenized_sentences)
     context_examples = build_context_examples(tokenized_sentences)
@@ -336,45 +374,13 @@ def generate_candidates(vocab_df: pd.DataFrame,
             config.fasttext_window, config.fasttext_epochs, config.random_seed
         )
 
-    pair_indices: set[tuple[int, int]] = set()
-
-    # Character n-gram nearest neighbors.
-    for i in range(len(words)):
-        order = np.argsort(sim[i])[::-1]
-        added = 0
-        for j in order:
-            if i == j:
-                continue
-            if sim[i, j] < config.candidate_score_floor:
-                break
-            pair_indices.add((min(i, int(j)), max(i, int(j))))
-            added += 1
-            if added >= config.top_k_neighbors:
-                break
-
-    # Shared heuristic phonetic keys.
-    key_groups: dict[str, list[int]] = defaultdict(list)
-    for i, word in enumerate(words):
-        key_groups[phonetic_key(word)].append(i)
-    for indices in key_groups.values():
-        if len(indices) > 1:
-            for x in range(len(indices)):
-                for y in range(x + 1, len(indices)):
-                    pair_indices.add((min(indices[x], indices[y]), max(indices[x], indices[y])))
-
-    # Close edit-distance pairs.
-    for i, a in enumerate(words):
-        for j in range(i + 1, len(words)):
-            b = words[j]
-            if abs(len(a) - len(b)) <= 2 and edit_similarity(a, b) >= 0.68:
-                pair_indices.add((i, j))
+    pair_scores = candidate_cosines(matrix, words, config)
 
     candidate_rows = []
     excluded_rows = []
 
-    for i, j in sorted(pair_indices):
+    for (i, j), char_score in sorted(pair_scores.items()):
         a, b = words[i], words[j]
-        char_score = float(sim[i, j])
         edit_score = edit_similarity(a, b)
         phone_match = int(phonetic_key(a) == phonetic_key(b))
         ctx_score = context_similarity(a, b, contexts)

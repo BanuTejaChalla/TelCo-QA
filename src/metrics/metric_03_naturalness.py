@@ -614,26 +614,7 @@ def assign_quality_tier(score):
 # MAIN
 # =========================================================
 
-def main():
-
-    print("\n" + "=" * 65)
-    print("METRIC 03 - CODE-MIX NATURALNESS")
-    print("=" * 65)
-
-    if not DATASET_PATH.exists():
-        raise FileNotFoundError(
-            f"Dataset not found: {DATASET_PATH}"
-        )
-
-    dataset = pd.read_excel(DATASET_PATH)
-
-    if "text" not in dataset.columns:
-        raise ValueError(
-            "Dataset must contain a 'text' column."
-        )
-
-    print(f"\nDataset records: {len(dataset)}")
-
+def evaluate_frame(dataset):
     # Evaluate all records.
     evaluations = [
         evaluate_sentence(text)
@@ -718,24 +699,6 @@ def main():
         for word, count in unknown_word_frequency.most_common(30)
     ]
 
-    # Create output directories.
-    RECORD_REPORT_PATH.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    SUMMARY_PATH.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    # Save record-level report.
-    results.to_csv(
-        RECORD_REPORT_PATH,
-        index=False,
-        encoding="utf-8-sig"
-    )
-
     # Build JSON summary.
     summary = {
         "metric": "Code-Mix Naturalness",
@@ -810,6 +773,57 @@ def main():
             "are provisional design choices."
         ]
     }
+
+    return results, summary
+
+
+def main():
+
+    print("\n" + "=" * 65)
+    print("METRIC 03 - CODE-MIX NATURALNESS")
+    print("=" * 65)
+
+    if not DATASET_PATH.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {DATASET_PATH}"
+        )
+
+    dataset = pd.read_excel(DATASET_PATH)
+
+    if "text" not in dataset.columns:
+        raise ValueError(
+            "Dataset must contain a 'text' column."
+        )
+
+    print(f"\nDataset records: {len(dataset)}")
+
+    results, summary = evaluate_frame(dataset)
+    component_summary = summary["component_scores"]
+    tier_distribution = summary["quality_tier_distribution"]
+    overall_score = summary["overall_score"]
+    stats = summary["language_statistics"]
+    total_telugu = stats["identified_telugu_tokens"]
+    total_english = stats["identified_english_tokens"]
+    total_unknown = stats["unknown_tokens"]
+    total_ambiguous = stats["ambiguous_tokens"]
+
+    # Create output directories.
+    RECORD_REPORT_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    SUMMARY_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    # Save record-level report.
+    results.to_csv(
+        RECORD_REPORT_PATH,
+        index=False,
+        encoding="utf-8-sig"
+    )
 
     with open(
         SUMMARY_PATH,

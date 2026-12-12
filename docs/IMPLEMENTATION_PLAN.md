@@ -1,6 +1,6 @@
 # Integration and dashboard plan
 
-**Phase 2 baseline scope complete · 2026-12-12.** The audit is complete. The five proposed implementations are now the reference methods for baseline testing. See [baseline validation](BASELINE_VALIDATION.md) for commands, measured results, scope and blockers. Phases 3–5 remain proposals. Use [metric specifications](METRIC_SPECIFICATIONS.md) for behavior and [architecture](ARCHITECTURE.md) for proposed interfaces.
+**Phase 3 implemented · 2026-12-12.** See [integration validation](INTEGRATION_VALIDATION.md), [Phase 2 reference checks](BASELINE_VALIDATION.md) and the [current architecture](ARCHITECTURE.md). The engine and CLI now cover all five selected methods. The dashboard and full model runs remain deferred.
 
 ## 1. Resolve method choices and protect evidence
 
@@ -21,29 +21,18 @@
 - **Completed** — Replayed M02 with the preserved review and wordfreq, compared M03 with the tracked summary and records, and verified M04 on both workbooks. Tested V5 with controlled responses and the M05 notebook with fixtures, full topic arithmetic and a cached CPU sample in both modes.
 - **Completed** — Created an isolated Python 3.12.16 environment, recorded archive and model hashes and exercised real FTN/FTR on six fixture rows. Preserve the unexpected language predictions and slightly above-one raw scores as observations. Language accuracy remains unvalidated.
 - **Completed** — Versioned all 546 review decisions and verified their hash. Corrected pandas dtype handling only after comparing old and new scorer results. All generated files matched byte for byte. The warning regression is now covered.
-- **Deferred by decision** — Keep the 32-row labelled and unlabelled CPU benchmark. Run full Yama inference only after the unified pipeline is implemented, with an explicit dataset and target selection.
+- **Deferred by decision** — Keep model inference to small samples. Full evaluation with M01 or M05 needs a separate decision even with the pipeline available.
 
-**Exit check met for the requested scope.** The validation report documents the tested environments, reproducible checks and model limitations. No permission for integration or dashboard work is implied.
+## 3. Unified evaluation engine · delivered
 
-## 3. Unify ingestion, results and deterministic methods
+- The CLI and Python clients share `src.engine.evaluate`. Both workbooks load through one interface with configurable columns, stable positional keys and a SHA-256 source identity. Each run has a separate manifest and CSV tables.
+- M04, M03 and M02 use the complete input. M02 discovery runs in bounded blocks with exact edit distance. Verified review import supports partial work and resumption in another run.
+- The V5 worker and local Yama provider use the notebook definitions without Colab. Default model scope is the first 32 rows. A missing dependency leaves other results available. Target selection remains explicit.
+- Both workbooks were exercised through all five adapters. The second workbook requires new M02 review decisions. See the [validation report](INTEGRATION_VALIDATION.md) for population-specific results.
 
-1. Parameterize dataset location and column mappings while retaining the default workbook path. Validate supported formats, missing columns, duplicate IDs and empty inputs. Keep a raw copy and stable row keys.
-2. Establish the shared result and manifest contract. Represent null, inapplicable, pending review and failed states separately. Save results in isolated run directories with explicit schema versions.
-3. Adapt M04 through its DataFrame API with output disabled and wrap M03 sentence evaluation and aggregation. Preserve original rounding and tier boundaries. Keep V5 model execution in the optional provider work below.
-4. Separate hybrid discovery, review exchange and scoring. Confirm the English filter used, validate stale or contradictory decisions and show approval and eligibility counts. Estimate vocabulary memory before dense comparisons.
+**Follow-up** — Retain original scores and existing tests. Agree on sample size and resource limits before larger inference. A future prediction cache would need the model revision, prompt, taxonomy, ordered input and mapping fingerprints. No checkpoint reuse is implemented.
 
-**Exit check** — Both workbooks load without manual source edits. A missing prerequisite affects only the relevant method. Rows retain identity, original spacing and duplicates. Repeated runs cannot overwrite each other.
-
-## 4. Integrate optional models and orchestrate through main.py
-
-- Separate V5 segmentation, model prediction, aggregation and reporting. Test rules and acceptance thresholds with deterministic fake responses before a real model check.
-- Extract M05 distribution and target calculations independently of Colab. Replace uploads and prompts with supplied configuration or explicit pending selections. Implement prediction status handling, checkpoint validation and batch fallback. Keep original labels authoritative in labelled mode.
-- Make `main.py` the CLI for the shared service. Support a full run, selected methods, review continuation and explicit run output. Include per-method progress, failure reasons, coverage and manifest location. Do not import the interactive export as a library.
-- Compare real model smoke tests against a small reviewed sample when the runtime is available. Check cached and fresh runs separately. Record differences without treating confidence as accuracy.
-
-**Exit check** — A single entry point attempts all five selected dimensions. With complete inputs and dependencies all five return appropriate results. In a core-only environment missing models and decisions are explicitly reported. A failed provider leaves completed reports readable.
-
-## 5. Build and verify the dashboard
+## 4. Dashboard · deferred
 
 - Start with dataset selection, worksheet and column mapping, privacy controls, row counts and a preflight showing eligible methods, review requirements and model availability.
 - Provide a run overview with method versions, state, coverage and named measures. Keep absent scores blank with reasons. Avoid an overall gauge pending a validated aggregation policy.
@@ -54,7 +43,7 @@
 
 ## Acceptance cases and remaining coverage
 
-This table is a design checklist. Only checks listed in the validation report have execution evidence. Historical V3 and dominant-share examples do not gate the selected methods.
+This table is a design checklist. See the integration and baseline reports for actual execution coverage. Historical V3 and dominant-share examples do not gate the selected methods.
 
 | Area | Fixture and expected behavior under the inspected definitions |
 |---|---|

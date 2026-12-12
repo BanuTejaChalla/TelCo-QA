@@ -1,73 +1,75 @@
-# Architecture and execution boundaries
+# Unified evaluation architecture
 
-## Verified current flow
+Phase 3 implements the [validated methods](BASELINE_VALIDATION.md). For measured results, setup commands and limitations see [integration validation](INTEGRATION_VALIDATION.md). The [metric specifications](METRIC_SPECIFICATIONS.md) describe the scientific definitions and identify older implementations.
 
-```text
-main.py main()
-  └─ src.data_loader.load_dataset()
-       └─ data/raw/TelCo-QA-Dataset.xlsx → first worksheet
-  └─ src.preprocessing.preprocess_dataset(df) → copy with four derived columns
-  └─ console counts and first five rows → exit
-
-Independent workflows
-  M01 V3 and M03 V1     workbook → row calculations → CSV + JSON
-  M02 dominant share    workbook + annotations_all → groups CSV + JSON
-  M02 hybrid            file → candidates ↔ human review → cluster CSVs + JSON
-  M04 availability      file or frame → summary + column/row tables → optional files
-  M01 V5 and M05 Yama   Colab upload + models → profiles or domain reports
-```
-
-The loader resolves the workbook from the source path, rejects missing files, empty frames and absent `text`. It has no upload, CLI or alternate path argument. Preprocessing copies all rows, saves `original_text`, fills missing with empty strings, stringifies and strips to `cleaned_text`, then lowercases and collapses whitespace to `normalized_text`. `is_empty` checks cleaned text. No deduplication, script detection, scoring or report persistence occurs here. Existing identically named derived columns would be overwritten on the copy.
-
-The independent scripts do not automatically consume this copy. M01 V3 paths and several CLI defaults are working-directory relative. Others derive paths from the source file. M02 hybrid reads review decisions from its output directory. M04 adds paths only to its returned object. M05 writes a text report and checkpoints in Colab. A generic reader of the latest files in `outputs/` could mix corpora and methods.
-
-## Verified dependency inventory
-
-`requirements.txt` lists pandas, numpy, openpyxl, scikit-learn, rapidfuzz, pytest, matplotlib and seaborn without pins. Presence in that file does not establish installation. The audit shell reported Python 3.14.7. The M01 notebook explicitly checks for 3.12.
-
-| Path | Dependencies and environment |
-|---|---|
-| Loader, preprocessing, M01 V3, M02 share, M03, M04 core | pandas and standard library, openpyxl for XLSX. CSV support varies by entry point. Legacy XLS branches need a compatible Excel engine such as xlrd, absent from requirements. |
-| M01 V5 | Colab files, IPython display, Python 3.12, NumPy 1.26.4, fasttext-wheel 0.9.2, regex, tqdm, pandas, openpyxl. Setup also requests setuptools below 82 and jedi. Downloads FTN/FTR weights. |
-| M02 hybrid | pandas, NumPy, scikit-learn. Optional wordfreq changes filtering. Optional gensim FastText changes ranking. Both absent from requirements. |
-| M02 experiments | RapidFuzz, scikit-learn, pandas, NumPy. Cleanlab required by issue detection only. |
-| M04 notebook and M05 Yama | Notebook setup imports torch and thx01. Yama workflow also uses tqdm, NumPy, pandas, google.colab, model access and writable /content. M04 availability itself does not require Yama. |
-| M05 alternatives | Transformers with inference backend for zero-shot, sentence-transformers and scikit-learn for E5, scikit-learn and joblib for supervised model. Model libraries and joblib are not directly declared. |
-
-Runtime compatibility, network availability, model revisions, resource requirements and inference latency remain unverified. The Colab export executes on import. Even test discovery can require optional imports. The current requirements alone cannot reproduce every variant.
-
-## Proposed architecture for a future implementation
-
-This is design guidance only. See [implementation plan](IMPLEMENTATION_PLAN.md) for sequencing and open choices.
+## Entry points and ownership
 
 ```text
-CLI main.py ──┐
-              ├─ shared run service → validate and map columns → immutable source + views
-Dashboard ────┘                         ↓
-                       per-method eligibility and execution
-                        ├─ deterministic calculations
-                        ├─ review export / import / resume
-                        └─ optional inference and checkpoints
-                                        ↓
-                      versioned results + tables + run manifest
-                                        ↓
-                           dashboard and downloadable reports
+main.py → src.engine.evaluate ← Python clients
+                │
+        src.data_loader.read_source
+                │
+        Dataset + Options + UUID directory
+                ├─ M04 existing annotation DataFrame API
+                ├─ M03 V1 evaluate_frame
+                ├─ M02 hybrid functions + src.reviews
+                ├─ M01 src.models → src.indic_worker → indiclid_v5
+                └─ M05 src.models → yama_indic + local thx01
+                │
+        manifest.json + records.csv + per-metric CSV files
 ```
 
-1. **Ingest once.** Retain file digest, sheet, row order, parser settings and user-selected mappings. Assign a stable internal row key independent of optional or duplicate IDs. Preserve source names and raw missingness. Keep derived fields separate. Pass raw text to M03 and M01 character checks. Let M02 tokenize according to its chosen method. Give M04 only original columns. For M05 record text, label, target and taxonomy explicitly.
-2. **Preflight independently.** Identify missing inputs, reviews, model files and packages before expensive work. Missing script affects V3 alone. No annotation fields makes M04 inapplicable. A label column is optional for Yama. Missing models should leave deterministic results usable. Never silently substitute methods.
-3. **Isolate calculation from transport.** Keep parsing, prompting, display and output writing outside calculations. Adapt existing functions where practical. Load optional model providers lazily in compatible environments. Split M05 prediction from distribution and target selection so a changed target can reuse predictions. Permit a labelled-only path without Yama only as an explicitly selected new mode.
-4. **Own artifacts per run.** Use a unique run directory and a manifest linking each table to dataset, method and schema versions. Preserve review inputs separately from regenerable outputs. Validate review pairs against current candidates and a dataset/configuration fingerprint. Include prompt, taxonomy, model revision and ordered inputs in inference cache keys. Verify row identity and completion before resuming. Avoid exporting raw responses and original text by default.
-5. **Render stored results.** Both interfaces use the same result contract. Dashboard filters may narrow displayed rows without changing a corpus score. A recalculation should create an identified new run. Avoid reloading models or regenerating reviews on page refresh.
+The CLI handles arguments, output locations and process exit codes. The synchronous Python API owns loading, validation, execution and serialization. It returns the same JSON-compatible object written to disk. Each call creates a fresh run, including review continuations. It does not import interactive notebooks or discover files by timestamp.
 
-### Proposed result contract
+```python
+from pathlib import Path
+from src.engine import Options, evaluate
 
-| Field group | Meaning |
+parent = Path("outputs/runs")
+run = evaluate("data/raw/TelCo-QA-Dataset.xlsx", output=parent,
+               metrics=["M04", "M03"], options=Options(text="text", source_id="id"))
+for code, result in run["results"].items():
+    paths = [parent / run["run_id"] / name for name in result["reports"]]
+    print(code, result["status"], result["measurements"], paths)
+```
+
+Omit metrics to request all five in order M04, M03, M02, M01, M05. Supply a list for a custom subset and order. The future dashboard can read the manifest and relative tables without recomputing scores. Keep executable and weight overrides under operator control.
+
+## Input boundary
+
+- Read bytes once, compute SHA-256 and parse CSV (UTF-8 with optional BOM), XLSX or XLS. Python `sheet` accepts a worksheet name or index, default first. CLI `--sheet` takes a name. File-level errors, empty datasets, missing/duplicate headers, invalid metric selection or nonpositive limits prevent a run.
+- CSV fields remain strings, including leading-zero IDs. Blank fields become missing, blank lines are retained, and literal tokens such as NA remain strings. Excel uses the cell values returned by pandas. The source frame is kept separate from reports. No normalization, trimming, translation, dropping or deduplication is applied by the loader. Each metric retains its own missingness rules.
+- Use the dataset digest, worksheet and one-based data-row position together for a stable join. `records.csv` maps record_id to source_id when available. Duplicate and missing source IDs remain permissible. The original workbook is the source of record. Reports do not duplicate all original columns.
+- M01/M03 require mapped text, M02 uses the same text for discovery, M04 uses original field names and optional explicit selections. M05 needs mapped text and optionally a separate domain column. Omission of domain explicitly selects unlabelled mode. Missing mapped text blocks the affected computations while M04 remains eligible.
+- M01 and M05 use the first `model_limit` rows in source order, default 32. Labelled M05 derives its choices from that sample. The other metrics always see all input rows. Coverage, scores and targets must be interpreted on each method's own population.
+
+## Result schema 1
+
+Under `outputs/runs/<run_id>/` or a supplied parent, the engine writes the manifest via a temporary file and replacement at initialization, after every metric and at completion. A stopped process may leave a running manifest with already completed results. An output filesystem failure can interrupt publication.
+
+| Field | Meaning |
 |---|---|
-| Identity | Run ID, dataset digest, metric ID, method ID, method version, schema version, configuration and software/model provenance |
-| State | Per-method status such as evaluated, pending review, not applicable, blocked or failed, plus reason, warnings and retry information |
-| Population | Input and evaluated rows, excluded counts by reason, unit, denominator, eligible tokens/groups or comparable predictions where relevant |
-| Measures | Named values with units and direction, optional primary score and tier, explicit nulls for absent values, thresholds and rounding metadata |
-| Detail | Named tables at row, token, segment, pair, cluster, column or domain level, each with its own keys and artifact references |
+| run_id, schema_version, started, finished | UUID in hexadecimal, schema revision and UTC timestamps |
+| dataset, record_index | Source name, content hash, worksheet, original headers, row count and relative ID map |
+| config, selected, runtime | Mappings, scope and overrides (path names only), execution order and installed core package versions |
+| status, results | Overall execution state and per-code objects. No cross-metric quality grade. |
+| metric, method, version | Stable code and reference method identity. Commit-based versions identify the source of the calculation. |
+| measurements | Named objects with value, unit, denominator and population. Counts/indices include their reference population. A null means undefined. |
+| coverage | Input size plus method-specific evaluated, sample, eligible, pending, excluded or comparable counts |
+| warnings, details, reports | Human-readable limitations or errors, native summaries/provenance, and run-relative files at their natural grain |
 
-Do not force every result into a row table or one percentage. V5 can succeed with no scalar. M02 dominant share can return a numeric zero with zero coverage. Preserve the native value and surface insufficient evidence. M05 concentration and diversity have different directions and depend on observed categories. No aggregate score is proposed.
+`evaluated` indicates successful computation. `not_applicable` covers absence of annotation fields or eligible reviewed groups. `pending_review` preserves remaining M02 work. `pending_target` preserves M05 distribution results while awaiting a valid observed target. `blocked` indicates a missing file or dependency. `failed` records validation or execution errors. Each handler runs behind its own exception boundary. A uniform evaluated run is complete, mixed states are partial and other uniform runs retain their common state. Inspect individual statuses before interpreting a result. The CLI returns 1 for any blocked or failed metric, 2 for argument or input errors, otherwise 0, including pending work.
+
+## Implementation details
+
+**M04 and M03.** Use `calculate_annotation_availability` with writing disabled. Export columns.csv and records.csv. M03's original standalone writer and engine share `evaluate_frame`, including rounding and aggregation. The engine exports the record diagnostics without the raw text column.
+
+**M02.** Require wordfreq and the original Config defaults. Character cosine rows are computed in blocks of 128 against the entire vocabulary, with full-row sorting. RapidFuzz computes exact unit-cost Levenshtein distances in blocks for candidate retrieval. The original normalized distance, length filters, phonetic groups, scores and entropy calculation remain intact. Computation remains quadratic in vocabulary size. Candidate tables and contexts still consume memory.
+
+The versioned review requires the exact baseline file hash, first worksheet Sheet1, original text mapping, wordfreq 3.1.1, snapshot hash and current unordered pair set. Other data starts with a fresh review. A review_id binds exported rows to dataset, worksheet, text/configuration, wordfreq version and method. A supplied CSV must retain each current pair exactly once with a matching fingerprint, or be the exact approved baseline snapshot on its verified input. Review IDs detect accidental cross-use, not intentional forgery. Only decision, canonical_form and review_notes are imported. A partially completed file can yield a provisional reviewed-only measurement with pending_review status. No automatic approval occurs.
+
+**M01.** The core process checks FTN/FTR hashes and launches the configured Python executable with a JSON request on stdin. Only sample IDs, text and optional script cross the process boundary. The worker checks its runtime, loads local models and returns the notebook summary with runtime and denominators. CSVs contain record, token and segment detail when present. Raw text spans and model confidence are preserved. No clipping or heuristic fallback.
+
+**M05.** The local CPU provider loads only when requested. The notebook prompts, domain-key mapping, batch size 64, per-row fallback and distribution arithmetic live in reusable functions. Original nonblank labels remain primary in labelled mode even for empty text. Unlabelled mode uses successful mapped choices. At least one prediction must succeed. Records, distribution and optional comparison are exported. Invalid or absent targets leave the global distribution available. Repeating a run recomputes inference. Model checkpoint reuse and a dashboard are outside this release.
+
+Run artifacts can contain sensitive input fragments, labels, probabilities and reviews. Keep them private and outside source control.

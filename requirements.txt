@@ -6,3 +6,7 @@ rapidfuzz
 pytest
 matplotlib
 seaborn
+wordfreq==3.1.1
+regex
+tqdm
+xlrd

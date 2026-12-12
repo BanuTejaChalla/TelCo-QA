@@ -38,11 +38,12 @@ def test_invalid_input(tmp_path, contents):
 
 def test_partial_execution(tmp_path):
     path = tmp_path / "only.csv"
-    path.write_text("topic\nA\nB\n")
-    run = evaluate(path, metrics=["M03", "M04"], output=tmp_path)
+    path.write_text("text\nA\nB\n")
+    run = evaluate(path, metrics=["M04", "M03"], options=Options(annotations=("absent",)),
+                   output=tmp_path)
     assert run["status"] == "partial"
-    assert run["results"]["M03"]["status"] == "failed"
-    assert run["results"]["M04"]["status"] == "evaluated"
+    assert run["results"]["M04"]["status"] == "failed"
+    assert run["results"]["M03"]["status"] == "evaluated"
 
 
 def test_original_spacing(tmp_path):

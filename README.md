@@ -16,6 +16,10 @@ From the repository root in PowerShell, use the [environment setup and validatio
 
 Each call writes a new manifest and CSV reports under `outputs/runs/`. M01 and M05 default to the first 32 rows. M02 can require review. Use `--help` for column mappings, models and output options. The [Python interface](docs/ARCHITECTURE.md) returns the same manifest.
 
+### Preview a dataset without scoring
+
+Run `python main.py --input sample.csv --profile-only` to see text counts, duplicate rate and column suggestions without creating reports. Use `--text "Customer Message"` to select an exact header in CSV or Excel. Only text is required. Empty inputs and entirely blank text columns are rejected. See [dataset validation](docs/ARCHITECTURE.md#input-boundary) for how suggestions and duplicate counts work.
+
 ## Evaluation Metrics
 
 | Metric | Name | Description |
@@ -75,7 +79,7 @@ Key measurements include:
 
 The metrics support CSV and Excel datasets, subject to the individual metric's requirements.
 
-- **Text column:** Required for text-based analysis. Defaults to `text`.
+- **Text column:** Required for every run. The loader prefers `text` unless you supply an exact header with `--text`.
 - **Record ID:** Optional. Defaults to `id` where supported.
 - **Script column:** Optional for Metric 01.
 - **Annotation columns:** Automatically detected by Metric 04.

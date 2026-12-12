@@ -1,6 +1,6 @@
 """Dashboard-independent entry point. All paths in the manifest are run-relative."""
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from platform import python_version
@@ -23,7 +23,7 @@ DEFAULT_OUTPUT = PROJECT_ROOT / "outputs/runs"
 
 @dataclass(frozen=True)
 class Options:
-    text: str = "text"
+    text: str | None = None
     source_id: str | None = "id"
     script: str | None = "script"
     annotations: tuple[str, ...] | None = None
@@ -125,7 +125,8 @@ def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=D
         raise ValueError("Select one or more distinct metrics from " + ", ".join(METHODS))
     if type(opt.model_limit) is not int or opt.model_limit < 1:
         raise ValueError("model_limit must be a positive integer")
-    data = read_source(path, sheet)
+    data = read_source(path, sheet, text_column=opt.text)
+    opt = replace(opt, text=data.profile["text_column"])
     run_id = uuid4().hex
     root = Path(output).resolve() / run_id
     root.mkdir(parents=True, exist_ok=False)
@@ -137,7 +138,8 @@ def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=D
             config[key] = Path(config[key]).name
     manifest = dict(schema_version=1, run_id=run_id, started=datetime.now(timezone.utc).isoformat(),
                     dataset=dict(name=data.name, sha256=data.digest, sheet=data.sheet,
-                                 rows=len(data.frame), columns=list(data.frame.columns)),
+                                 rows=len(data.frame), columns=list(data.frame.columns),
+                                 profile=data.profile),
                     runtime=runtime_versions(), config=config, selected=selected, results={}, status="running")
     ids = data.keys().to_frame()
     if opt.source_id in data.frame:
@@ -150,8 +152,6 @@ def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=D
         result = Result(code, *METHODS[code], coverage={"input_rows": len(data.frame)})
         try:
             folder.mkdir()
-            if code != "M04" and opt.text not in data.frame:
-                raise ValueError(f"Missing text column: {opt.text}")
             HANDLERS[code](data, opt, folder, result)
             json.dumps(asdict(result), allow_nan=False)
         except Exception as exc:

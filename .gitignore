@@ -49,3 +49,7 @@ outputs/
 
 # External datasets and model caches
 data/external/
+
+__pycache__/
+*.pyc
+data/raw/unlabelled.xlsx

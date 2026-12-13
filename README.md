@@ -16,6 +16,20 @@ From the repository root in PowerShell, use the [environment setup and validatio
 
 Each call writes a new manifest and CSV reports under `outputs/runs/`. M01 and Yama inference default to the first 32 rows. M02 can require review. Use `--help` for column mappings, models and output options. The [Python interface](docs/ARCHITECTURE.md) returns the same manifest.
 
+## Dashboard and Master Quality Score
+
+From the repository root, launch the local dashboard in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run dashboard.py
+```
+
+Select **Overview** to inspect an existing run. Use **Explore a copy** for saved assessments, then **Configure exploratory scoring** to change weights or domain objectives without rerunning metrics. Download the assessment JSON alongside the original run ZIP. In **New Evaluation**, configure research scoring before starting a run. Check inference scope before running model metrics.
+
+The optional 0–100 MQS describes fit to a declared use case. [Default weights](config/metric_weights.json) are configurable design choices. A complete execution may still have a partial score. Pending reviews and missing evidence retain their weight. Partial assessments show a completion range and a null MQS. Provisional scores flag exploratory or limited evidence. An unavailable assessment gives reasons.
+
+Pass `--scoring settings.json` or `--frozen-profile archived-profile.json` for a new scored run. To rescore an existing manifest without modifying it, use `python main.py --rescore path/to/manifest.json --scoring settings.json`. M05 needs an independent reference distribution or a target with an explicit minimum. See the [rubric and examples](docs/MASTER_SCORE_SPECIFICATION.md) and [validation results](docs/MQS_VALIDATION.md).
+
 ### Preview a dataset without scoring
 
 Run `python main.py --input sample.csv --profile-only` to see text counts, duplicate rate and column suggestions without creating reports. Use `--text "Customer Message"` to select an exact header in CSV or Excel. Only text is required. Empty inputs and entirely blank text columns are rejected. See [dataset validation](docs/ARCHITECTURE.md#input-boundary) for how suggestions and duplicate counts work.
@@ -95,7 +109,7 @@ Column names can be adjusted in the respective metric configurations.
 - **Transliteration Analysis:** Character n-grams, edit distance, phonetic and contextual similarity
 - **Domain Classification:** Yama-Indic
 - **Machine Learning:** Scikit-learn
-- **Environment:** Local Python CLI and API, with reference notebooks
+- **Environment:** Local Python CLI, API and Streamlit dashboard, with reference notebooks
 
 ## Project Status
 
@@ -108,11 +122,12 @@ Column names can be adjusted in the respective metric configurations.
 | Metric 05 — Domain Representativeness | Implemented |
 | Master Evaluation Engine | Implemented |
 | Unified Reporting | JSON and CSV |
-| User Interface / Dashboard | Planned |
+| User Interface / Dashboard | Streamlit |
+| Master Quality Score | Optional engine, CLI and dashboard scoring |
 
 ## Future Development
 
-- Build an interactive dashboard for dataset uploads and report visualization.
+- Validate scoring priorities and domain objectives against independent use cases.
 - Improve automation, reproducibility, and evaluation efficiency.
 
 ---

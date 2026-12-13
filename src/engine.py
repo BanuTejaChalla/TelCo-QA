@@ -118,8 +118,32 @@ def runtime_versions():
     return packages
 
 
-def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=DEFAULT_OUTPUT):
-    """Return a JSON-compatible manifest. Input errors precede run creation."""
+def rescore_manifest(source, scoring=None):
+    """Return a detached assessment from a manifest dict or file without running metrics."""
+    if isinstance(source, (str, Path)):
+        source = json.loads(Path(source).read_text(encoding="utf-8-sig"))
+    if not isinstance(source, dict) or not isinstance(source.get("results"), dict):
+        raise ValueError("Expected an evaluation manifest with metric results")
+    try:
+        # Keep optional scoring dependencies and errors outside metric execution.
+        from .master_score import score_manifest
+
+        # Match saved JSON types (including M03 NumPy floats) and isolate mutations.
+        snapshot = {k: v for k, v in source.items() if k != "master_score"}
+        evidence = json.loads(json.dumps(snapshot, allow_nan=False))
+        assessment = score_manifest(evidence, scoring)
+        json.dumps(assessment, allow_nan=False)
+        return assessment
+    except Exception as exc:
+        return dict(state="unavailable", mqs=None, run_id=source.get("run_id"),
+                    components={}, known_points=None, weight_coverage=None,
+                    unresolved_weight=None, completion_range=None,
+                    reason=f"Scoring failed ({type(exc).__name__}): {exc}")
+
+
+def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=DEFAULT_OUTPUT,
+             scoring=None):
+    """Optionally score the finished run with a settings dict or FrozenProfile."""
     opt = options or Options()
     selected = list(METHODS if metrics is None else metrics)
     if not selected or set(selected) - METHODS.keys() or len(set(selected)) != len(selected):
@@ -169,5 +193,7 @@ def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=D
     else:
         manifest["status"] = "partial" if len(states) > 1 else states.pop()
     manifest["finished"] = datetime.now(timezone.utc).isoformat()
+    if scoring is not None:
+        manifest["master_score"] = rescore_manifest(manifest, scoring)
     save_json(root / "manifest.json", manifest)
     return manifest

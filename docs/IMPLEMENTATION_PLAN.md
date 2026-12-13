@@ -1,6 +1,6 @@
 # Integration and dashboard plan
 
-**Phase 3 implemented · 2026-12-12.** See [integration validation](INTEGRATION_VALIDATION.md), [Phase 2 reference checks](BASELINE_VALIDATION.md) and the [current architecture](ARCHITECTURE.md). The engine and CLI now cover all five selected methods. The dashboard and full model runs remain deferred.
+**Phase 5E validated · 2026-12-13.** See [integration validation](INTEGRATION_VALIDATION.md), [Phase 2 reference checks](BASELINE_VALIDATION.md) and the [current architecture](ARCHITECTURE.md). The engine and CLI now cover all five selected methods. The Streamlit dashboard supports exploratory and frozen MQS assessments. Full model runs remain deferred.
 
 ## 1. Resolve method choices and protect evidence
 
@@ -10,8 +10,8 @@
 | M02 | Hybrid discovery and reviewed-cluster entropy. | Use the versioned [review snapshot](../data/reviews/metric_02/README.md). Dominant share remains historical. |
 | M03 | Preserve V1 and original text. | Normalization can mask the formatting penalties. |
 | M04 | Current availability API. | No columns gives N/A. Selected but wholly missing labels give evaluated zero. Reliability is outside this baseline. |
-| M05 | Use notebook definitions for the complete measure set. Keep label-based statistics and Yama comparison separately identifiable. | Decide whether to permit label-only runs, target omission, absent targets, alternative reference distributions and single-category inputs. |
-| Delivery | Build the shared engine and CLI first. Defer UI framework and deployment selection. | Confirm local versus hosted processing, data retention, hardware, model access and dashboard audience. |
+| M05 | Use notebook definitions for the complete measure set. Keep label-based statistics and Yama comparison separately identifiable. | Phase 3.1B supports existing labels, optional targets and known zero-count Yama targets. MQS requires an explicit domain objective. |
+| Delivery | Shared engine, CLI and local Streamlit interface delivered. | Confirm local versus hosted processing, data retention, hardware, model access and dashboard audience. |
 
 **Evidence** — Method choices, dependencies, review fingerprint and test populations are recorded in the validation report. Preserve original decisions and tracked reports as inputs.
 
@@ -32,14 +32,19 @@
 
 **Follow-up** — Retain original scores and existing tests. Agree on sample size and resource limits before larger inference. A future prediction cache would need the model revision, prompt, taxonomy, ordered input and mapping fingerprints. No checkpoint reuse is implemented.
 
-## 4. Dashboard · deferred
+## 4. Dashboard · delivered
 
-- Start with dataset selection, worksheet and column mapping, privacy controls, row counts and a preflight showing eligible methods, review requirements and model availability.
-- Provide a run overview with method versions, state, coverage and named measures. Keep absent scores blank with reasons. Avoid an overall gauge pending a validated aggregation policy.
-- Offer drill-down views for language/script distributions and segments, transliteration evidence and cluster review, naturalness component and issue filters, annotation completeness by field and row, and domain distribution with target comparison and prediction failures.
-- Support review export/import, checkpoint progress, retry, run history and scoped downloads. Confirm that display filtering and target changes do not trigger unintended inference or change stored corpus results.
+Streamlit supports uploads, column mapping, evaluation, metric details, run history and downloads. M02 review remains file-based. The user controls model scope. Hosted deployment, retention policies and full-corpus model inference remain outside the validated scope.
 
-**Exit check** — CLI and dashboard display the same manifest values, units and denominators. Confirm accessible labels, keyboard operation, readable small-screen tables, partial results and safe export defaults.
+## 5. Master Quality Score · delivered
+
+- **5A** Approved the [v0.1 rubric](MASTER_SCORE_SPECIFICATION.md) and evidence-handling amendments.
+- **5B** Added standalone scoring, explicit domain objectives and immutable research profiles.
+- **5C** Integrated optional scoring and read-only rescoring with the engine and CLI. Configured defaults live in `config/metric_weights.json`.
+- **5D** Added Streamlit scoring controls, partial bounds, component evidence and downloadable JSON.
+- **5E** Verified regression behavior, history integrity and export replay. Corrected the handling of malformed saved domain settings. See [validation and remaining manual checks](MQS_VALIDATION.md).
+
+**Remaining scientific work** — Independently validate weight sensitivity, representativeness and agreement with expert judgements before interpreting MQS as predictive of downstream utility.
 
 ## Acceptance cases and remaining coverage
 
@@ -55,4 +60,4 @@ This table is a design checklist. See the integration and baseline reports for a
 | M05 | Counts 3 and 1 with smaller target give NDDS 81.13%, HHI 0.625, DCI 62.5%, DDA 75%, share 25%, gap −25 points, ratio 0.5, balance 50% and three additions for strict dominance. Also test ties, one category, partial labels, outside choices, all predictions failing and stale checkpoints. |
 | Cross-run | Same inputs and settings retain stable row joins. Changed reviews, prompts or model revisions invalidate dependent results. Concurrent runs keep artifacts isolated. |
 
-No threshold tuning, new scoring method, aggregate weighting, dashboard technology or deployment choice is implied by this plan.
+The original metric thresholds and formulas remain unchanged. MQS aggregates their evidence under a separately versioned rubric.

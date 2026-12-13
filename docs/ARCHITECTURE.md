@@ -5,7 +5,7 @@ Phase 3 implements the [validated methods](BASELINE_VALIDATION.md). For measured
 ## Entry points and ownership
 
 ```text
-main.py → src.engine.evaluate ← Python clients
+main.py → src.engine.evaluate ← Python clients and Streamlit
                 │
         src.data_loader.read_source
                 │
@@ -33,7 +33,17 @@ for code, result in run["results"].items():
     print(code, result["status"], result["measurements"], paths)
 ```
 
-Omit metrics to request all five in order M04, M03, M02, M01, M05. Supply a list for a custom subset and order. The future dashboard can read the manifest and relative tables without recomputing scores. Keep executable and weight overrides under operator control.
+Omit metrics to request all five in order M04, M03, M02, M01, M05. Supply a list for a custom subset and order. The dashboard reads manifests and their relative report files. Keep executable and weight overrides under operator control.
+
+## Phase 5 scoring and dashboard
+
+The [MQS rubric](MASTER_SCORE_SPECIFICATION.md) is implemented in `src/master_score.py`. Defaults come from `config/metric_weights.json`. With `evaluate(..., scoring=None)` the manifest shape remains unchanged. A settings dictionary requests exploratory scoring. A `FrozenProfile` from `freeze_profile(settings)` requests research scoring. The engine completes metric execution before attaching the score. A scoring exception produces an unavailable assessment without discarding metric results.
+
+`rescore_manifest(source, scoring)` reads a manifest path or dictionary, removes any prior assessment from the scoring input and passes a detached JSON snapshot to `score_manifest`. No dataset access, inference or report writes occur. The CLI exposes this path through `--rescore`. Unsupported metric versions and unconfigured M05 objectives retain unresolved weight.
+
+Streamlit's `ui/evaluation.py` runs metrics only on the evaluation button. `ui/overview.py` delegates display and exploratory controls to `ui/scoring.py`. Run-specific session state keeps the saved assessment separate from exploratory settings. Export Reports provides the original ZIP and a separate JSON assessment. Preserve the source manifest with that JSON to replay the profile. See [MQS validation](MQS_VALIDATION.md).
+
+Only a complete or provisional assessment has a scalar. Partial results include weighted points, unresolved weight and completion bounds. Unavailable results explain the missing evidence or invalid settings. An execution status of `not_applicable` alone does not authorize weight redistribution.
 
 ## Input boundary
 
@@ -53,7 +63,8 @@ Under `outputs/runs/<run_id>/` or a supplied parent, the engine writes the manif
 | run_id, schema_version, started, finished | UUID in hexadecimal, schema revision and UTC timestamps |
 | dataset, record_index | Source name, content hash, worksheet, original headers, row count and relative ID map |
 | config, selected, runtime | Mappings, scope and overrides (path names only), execution order and installed core package versions |
-| status, results | Overall execution state and per-code objects. No cross-metric quality grade. |
+| status, results | Overall execution state and per-code objects, independent of MQS. |
+| master_score | Optional detached assessment with state, nullable mqs, profile, evidence, contributions, coverage and completion bounds |
 | metric, method, version | Stable code and reference method identity. Commit-based versions identify the source of the calculation. |
 | measurements | Named objects with value, unit, denominator and population. Counts/indices include their reference population. A null means undefined. |
 | coverage | Input size plus method-specific evaluated, sample, eligible, pending, excluded or comparable counts |

@@ -27,7 +27,15 @@ folder=ROOT/'outputs'/'runs'/selected
 if page=='Overview': overview(manifest)
 elif page.startswith('M0'):
     metric_page(manifest,page[:3]); details_page(manifest,page[:3],folder)
-elif page=='Export Reports': export_page(folder)
+elif page=='Export Reports':
+    export_page(folder)
+    from ui.scoring import download_score
+    score = st.session_state.get(f"mqs:{manifest.get('run_id', selected)}:assessment", manifest.get('master_score'))
+    if score:
+        st.caption(f"MQS · {score.get('mode', 'unknown')} · {score['state']}")
+        download_score(score, selected, 'export-mqs')
+    else:
+        st.info('Open Overview to configure a scoring assessment for this run.')
 else:
     st.title('Run history')
     st.dataframe([{'Run':k,'Dataset':v['dataset'].get('name'),'Rows':v['dataset'].get('rows'),'Status':v.get('status'),'Started':v.get('started')} for k,v in runs.items()],hide_index=True,use_container_width=True)

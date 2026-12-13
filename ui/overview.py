@@ -1,4 +1,5 @@
 import streamlit as st
+from ui.scoring import score_panel
 
 NAMES = {'M01':'Language & script', 'M02':'Transliteration consistency', 'M03':'Code-mix naturalness', 'M04':'Annotation availability', 'M05':'Domain representativeness'}
 PRIMARY = {'M01': ['model_segment_prediction_coverage_pct'], 'M02':['consistency'], 'M03':['naturalness'], 'M04':['availability'], 'M05':['ndds','ndds_pct']}
@@ -40,6 +41,7 @@ def overview(manifest):
     b.metric('Metrics reported', f'{len(results)} / 5')
     c.metric('Execution status', str(manifest.get('status','unknown')).replace('_',' ').title())
     st.caption('Execution completion does not imply full-corpus coverage or verified scientific accuracy.')
+    score_panel(manifest, NAMES)
     profile = dataset.get('profile') or {}
     st.subheader('Dataset health')
     if profile:
@@ -66,17 +68,16 @@ def overview(manifest):
                 st.caption(status.replace('_',' ').title())
                 ms = measurements(r)
                 key = next((k for k in PRIMARY[code] if k in ms),None)
-                if key and status in ('evaluated','pending_review'):
+                if key and status == 'evaluated':
                     label = {'M01':'Model prediction coverage (not a quality score)','M05':'Normalized domain diversity'}.get(code,key.replace('_',' ').title())
-                    if status == 'pending_review':
-                        label += ' — provisional'
                     st.metric(label,format_measure(ms[key]))
+                elif status == 'pending_review':
+                    st.caption('Consistency withheld pending candidate review.')
                 else:
                     st.caption('No headline measurement available. See metric page.')
                 st.caption(scope(r,total))
                 for warning in r.get('warnings',[]):
                     st.warning(str(warning))
-    st.caption('No composite quality score is calculated.')
 
 
 def metric_page(manifest, code):

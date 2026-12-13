@@ -6,6 +6,7 @@ from src.data_loader import read_source, DatasetValidationError
 from src.engine import evaluate, Options
 from src.metrics.yama_indic import available_domains, clean_labels
 from ui.overview import NAMES
+from ui.scoring import research_profile
 
 
 def evaluation_page(root):
@@ -64,6 +65,7 @@ def evaluation_page(root):
         annotations = tuple(st.multiselect('Annotation columns',others,default=[c for c in hints['annotations'] if c in others]))
         if not annotations: st.info('M04 will be omitted unless annotation columns are selected.')
     mode = domain = target = None
+    categories = []
     if 'M05' in metrics:
         labelled = st.radio('Does the dataset contain domain labels?',['Yes','No'],index=0 if hints['domain'] else 1)
         mode = st.radio('Domain label source',['existing','yama'],format_func=lambda x:'Existing labels' if x=='existing' else 'Yama-generated labels',horizontal=True) if labelled=='Yes' else 'yama'
@@ -86,14 +88,27 @@ def evaluation_page(root):
             review_path = folder / ('review-'+hashlib.sha256(review.getvalue()).hexdigest()+'.csv')
             review_path.write_bytes(review.getvalue())
     selected = [m for m in metrics if m!='M04' or annotations]
+    scope_id = hashlib.sha256(repr((folder.name, sheet, text, mode, domain, annotations)).encode()).hexdigest()
+    with st.expander('Research scoring · optional'):
+        sampling = (f'First {model_limit} rows for model inference' if model_limit < len(data.frame)
+                    else 'All rows')
+        frozen, invalid_profile = research_profile(
+            f'plan:{scope_id}:', categories, mode, sampling,
+            dict(dataset_sha256=folder.name, sheet=sheet, text=text, domain=domain,
+                 annotations=list(annotations or ()), selected=selected, script=script, source_id=source_id),
+            allow_na=not annotations)
     invalid = not selected or ('M05' in selected and mode=='existing' and not domain)
-    if st.button('Run evaluation',type='primary',disabled=invalid):
+    if st.button('Run evaluation',type='primary',disabled=invalid or invalid_profile):
         try:
             with st.spinner('Evaluating dataset. Model inference may take time.'):
-                result = evaluate(path,metrics=selected,sheet=sheet,output=root/'outputs'/'runs',options=Options(text=text,source_id=source_id,script=script,annotations=annotations,domain=domain,domain_mode=mode,target=target,model_limit=model_limit,review=str(review_path) if review_path else None))
+                result = evaluate(path,metrics=selected,sheet=sheet,output=root/'outputs'/'runs',
+                                  scoring=frozen, options=Options(text=text,source_id=source_id,script=script,annotations=annotations,domain=domain,domain_mode=mode,target=target,model_limit=model_limit,review=str(review_path) if review_path else None))
             st.session_state['latest_run'] = result['run_id']
-            st.success(f"Evaluation finished: {result['status']}. Select Overview to inspect results.")
-            from ui.overview import overview
-            overview(result)
+            st.session_state['completed_evaluation'] = (scope_id, result)
         except Exception as exc:
             st.exception(exc)
+    completed = st.session_state.get('completed_evaluation')
+    if completed and completed[0] == scope_id:
+        from ui.overview import overview
+        st.success(f"Last completed evaluation · {completed[1]['run_id']}")
+        overview(completed[1])

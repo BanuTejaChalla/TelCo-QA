@@ -74,39 +74,65 @@ def evaluation_page(root):
             categories = available_domains(clean_labels(data.frame[domain])) if domain else []
         else:
             categories = available_domains()
-        target = st.selectbox('Target domain (optional)',[None]+list(categories),format_func=lambda x:x if x is not None else 'General evaluation')
+    review_path = None
+    m02_version, m02_limit, batch_size = 'auto', 0, 32
+    if 'M02' in metrics:
+        modes = {'auto': 'Automatic', 'v1': 'V1 · Pair review', 'v2': 'Experimental V2 · Family review'}
+        m02_version = st.radio('M02 method', list(modes), horizontal=True, format_func=modes.get)
+        review = None
+        if m02_version == 'auto':
+            st.caption('Conditional estimate only. Unfamiliar vocabulary uses the local model workers. Rerun to resume saved batches.')
+            batch_size = int(st.number_input('M02 vocabulary batch size', 1, 256, 32))
+        elif m02_version == 'v2':
+            st.info('Conditional agreement only. MQS keeps M02 unresolved. Review families on the M02 page.')
+            m02_limit = int(st.number_input('New M02 token predictions (0 uses cached evidence only)', 0, 32, 0))
+            review = st.file_uploader('Resume M02 family review (JSON)', type=['json'], key='family_review')
+        else:
+            review = st.file_uploader('Completed M02 review CSV (optional)',type=['csv'],key='review')
+        if review:
+            review_path = folder / ('review-'+hashlib.sha256(review.getvalue()).hexdigest()+('.json' if m02_version=='v2' else '.csv'))
+            review_path.write_bytes(review.getvalue())
     model_limit = len(data.frame)
-    if 'M01' in metrics or ('M05' in metrics and mode=='yama'):
-        scope = st.radio('Model inference scope',['Full dataset','Sample (first N rows)'])
+    if 'M01' in metrics or ('M05' in metrics and mode=='yama') or ('M02' in metrics and m02_version=='auto'):
+        scope = st.radio('Model inference scope',['Sample (first N rows)', 'Full dataset'])
+        st.caption('Applies to M01, automatic M02 and generated M05 labels. Other metrics use all rows.')
         if scope.startswith('Sample'):
             model_limit = int(st.number_input('Sample rows',min_value=1,max_value=len(data.frame),value=min(32,len(data.frame))))
-        else: st.warning('Full model inference may take substantial time on CPU.')
-    review_path = None
-    if 'M02' in metrics:
-        review = st.file_uploader('Completed M02 review CSV (optional)',type=['csv'],key='review')
-        if review:
-            review_path = folder / ('review-'+hashlib.sha256(review.getvalue()).hexdigest()+'.csv')
-            review_path.write_bytes(review.getvalue())
+        else:
+            st.warning('Full inference may take substantial time on CPU.')
     selected = [m for m in metrics if m!='M04' or annotations]
-    scope_id = hashlib.sha256(repr((folder.name, sheet, text, mode, domain, annotations)).encode()).hexdigest()
-    with st.expander('Research scoring · optional'):
+    scope_id = hashlib.sha256(repr((folder.name, sheet, text, mode, domain, annotations, m02_version, m02_limit, review_path, model_limit, selected)).encode()).hexdigest()
+    with st.expander('MQS weights and M05 scoring objective', expanded='M05' in selected):
         sampling = (f'First {model_limit} rows for model inference' if model_limit < len(data.frame)
                     else 'All rows')
-        frozen, invalid_profile = research_profile(
+        scoring, invalid_profile = research_profile(
             f'plan:{scope_id}:', categories, mode, sampling,
             dict(dataset_sha256=folder.name, sheet=sheet, text=text, domain=domain,
-                 annotations=list(annotations or ()), selected=selected, script=script, source_id=source_id),
+                 annotations=list(annotations or ()), selected=selected, script=script, source_id=source_id,
+                 m02_version=m02_version, m02_limit=m02_limit),
             allow_na=not annotations)
+        if isinstance(scoring, dict):
+            target = scoring['domain'].get('target')
+        elif scoring:
+            import json
+            target = json.loads(scoring.canonical)['domain'].get('target')
+            if 'M02' in selected and m02_version == 'auto':
+                st.warning('Automatic M02 is exploratory only. Frozen MQS requires reviewed V1 evidence.')
     invalid = not selected or ('M05' in selected and mode=='existing' and not domain)
     if st.button('Run evaluation',type='primary',disabled=invalid or invalid_profile):
         try:
+            bar = st.progress(0.)
+            def progress(code, stage, done, total, index, size):
+                fraction = done/total if total else 0
+                bar.progress((index + fraction)/size, text=f'{code} · {stage} · {done:,}/{total:,}')
             with st.spinner('Evaluating dataset. Model inference may take time.'):
                 result = evaluate(path,metrics=selected,sheet=sheet,output=root/'outputs'/'runs',
-                                  scoring=frozen, options=Options(text=text,source_id=source_id,script=script,annotations=annotations,domain=domain,domain_mode=mode,target=target,model_limit=model_limit,review=str(review_path) if review_path else None))
+                                  scoring=scoring, progress=progress, options=Options(text=text,source_id=source_id,script=script,annotations=annotations,domain=domain,domain_mode=mode,target=target,model_limit=model_limit,review=str(review_path) if review_path else None, m02_version=m02_version, m02_limit=m02_limit, m02_batch_size=batch_size))
+            bar.progress(1., text="Execution finished. Check evidence coverage below.")
             st.session_state['latest_run'] = result['run_id']
             st.session_state['completed_evaluation'] = (scope_id, result)
         except Exception as exc:
-            st.exception(exc)
+            st.error(f"Evaluation failed. {exc}")
     completed = st.session_state.get('completed_evaluation')
     if completed and completed[0] == scope_id:
         from ui.overview import overview

@@ -22,7 +22,7 @@ def manifest_path(root, run):
 
 
 def test_opt_in_single_execution_and_partial_bounds(tmp_path, data, monkeypatch):
-    plain = evaluate(data, output=tmp_path, metrics=["M04"])
+    plain = evaluate(data, output=tmp_path, metrics=["M04"], scoring=None)
     assert "master_score" not in plain
     assert "master_score" not in json.loads(manifest_path(tmp_path, plain).read_bytes())
     calls = []
@@ -51,7 +51,7 @@ def test_opt_in_single_execution_and_partial_bounds(tmp_path, data, monkeypatch)
 def test_pending_review_keeps_weight(tmp_path):
     path = tmp_path / "review.csv"
     path.write_text("text,tag\n" + "baagundi baagundhi,A\n" * 4)
-    run = evaluate(path, output=tmp_path, metrics=["M02", "M04"], options=Options(annotations=("tag",)),
+    run = evaluate(path, output=tmp_path, metrics=["M02", "M04"], options=Options(annotations=("tag",), m02_version="v1"),
                    scoring={"weights": dict(M01=0, M02=3, M03=0, M04=2, M05=0)})
     result = run["results"]["M02"]
     score = run["master_score"]
@@ -94,7 +94,7 @@ def test_target_alone_is_not_an_objective(tmp_path, data):
 
 
 def test_rescore_saved_manifest_read_only(tmp_path, data, monkeypatch):
-    run = evaluate(data, output=tmp_path, metrics=["M05"], options=Options(domain="topic"))
+    run = evaluate(data, output=tmp_path, metrics=["M05"], options=Options(domain="topic"), scoring=None)
     path = manifest_path(tmp_path, run)
     original = path.read_bytes()
     data.unlink()

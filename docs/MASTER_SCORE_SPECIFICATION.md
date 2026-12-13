@@ -2,6 +2,16 @@
 
 **Approved with evidence-handling amendments, implemented in Phase 5C, 2026-12-13.** MQS is a 0–100 index of fit to a declared Telugu–English dataset use case. A higher value means closer fit under that rubric. It is neither an estimated probability of correctness nor a certification of linguistic quality. Publish the component vector and evidence alongside every score. Opt-in scoring adds a separate assessment to the finished manifest. Metric formulas, reports and execution statuses are unchanged.
 
+## Automatic M02 exploratory extension
+
+Phase 7 adds a separate exploratory method `auto-7`. The reviewed M02 requirements below continue to apply to V1. V2 review remains unresolved. Default weights stay 10/15/30/10/35. Compare only like methods, sample scopes, taxonomies, objectives and policies. Automatic agreement and reviewed entropy measure different properties.
+
+The [executable protocol](../src/m02_protocol.py) is a design choice, without empirical calibration. Require at least two distinct spellings in a direct-positive clique with uniformly Telugu classifications, matching gap-accepted IndicXlit anchors, at least five total occurrences and no adjacent withheld or tentative positive. Uncertain alternatives remain in the report. No singleton or transitive credit. For family counts c and n = Σc, distinct-occurrence agreement is Σ c(c−1) / [n(n−1)]. Report 100 times the n-weighted mean, null without support. This estimates agreement within selected families only. Family discovery can miss variants and inflate agreement.
+
+**Release policy.** The exploratory default (`exploratory-conditional-v1`) includes finite automatic agreement from a compatible evaluated result after checking protocol identity, counts, denominators, coverage and recomputed agreement. The original `exploratory-7.1` evidence identifier remains in metric provenance for compatibility. Thresholds of two supported families, 10% Roman occurrence coverage, prediction beams for all selected types and zero dropped postings now act as warnings in default exploratory scoring. Coverage uses all extracted Roman alphabetic occurrences in scope, including English. Do not multiply the score by coverage. Zero is measurable. A missing, nonfinite or inconsistent value leaves the weight unresolved. An explicit stricter profile requirement still applies.
+
+**Research safeguards.** The thresholds remain available for strict validation and have no empirical calibration. Frozen research (`research-frozen-v1`, exported mode `frozen`) continues to withhold automatic M02 even when all thresholds pass. It requires V1 review for an active M02 contribution. V2 remains outside MQS. All numerical exploratory results are provisional. Component warnings and counts travel with the assessment. Retain the scoring policy alongside the profile hash because identical weights can produce different eligibility under older policies.
+
 ## 1. Evidence and scope
 
 Verified against [engine](../src/engine.py), [model adapters](../src/models.py), [IndicLID V5](../src/metrics/indiclid_v5.py), [Yama statistics](../src/metrics/yama_indic.py), [metric specifications](METRIC_SPECIFICATIONS.md) and local schema-1 manifests under `outputs/runs/`. The metric specifications describe earlier experiments too. Current M05 3.1B permits a single existing category, optional targets and unseen Yama targets. It separates original labels from generated labels. Historical labelled Yama comparisons and V3 language scores are outside this rubric.
@@ -11,7 +21,7 @@ The following are **verified inputs**. Names refer to `results.Mxx.measurements.
 | Component | Default | Input and population |
 |---|---:|---|
 | M01 Language and script fit | 10% | V5 language counts in `details.language_segment_character_distribution`, `latin_plus_telugu_character_share_pct` over alphabetic characters and `unicode_text_validity_pct` over all characters |
-| M02 Transliteration consistency | 15% | `consistency` over eligible reviewed occurrences, hybrid entropy method |
+| M02 Transliteration consistency | 15% | Exploratory automatic `conditional_agreement` per the extension above, or V1 `consistency` over eligible reviewed occurrences |
 | M03 Code-mix naturalness | 30% | `naturalness` over nonblank records, V1 |
 | M04 Annotation availability | 10% | `availability` over selected annotation columns, each measured across records |
 | M05 Domain representativeness | 35% | `details.distribution[].domain` and `record_count` over `coverage.primary_rows`, with `target_share` or `dda` usable under the conditions below |
@@ -129,7 +139,7 @@ Without that hypothetical reference or another approved objective, the same evid
 
 ## 6. Phase 5C interfaces
 
-[Engine](../src/engine.py) scoring is optional. Omitting `scoring` or passing `None` leaves the original manifest shape intact. An empty dict explicitly requests exploratory scoring with the default weights. It supplies no domain objective. The engine completes all selected metrics and sets `status` and `finished` before passing an isolated JSON snapshot to the [standalone scorer](../src/master_score.py). This makes in-memory numbers equivalent to persisted JSON. No metrics run twice.
+[Engine](../src/engine.py) scoring defaults to exploratory with the default weights and no implied domain objective. Explicit `scoring=None` requests a metrics-only manifest. The engine completes all selected metrics and sets `status` and `finished` before passing an isolated JSON snapshot to the [standalone scorer](../src/master_score.py). This makes in-memory numbers equivalent to persisted JSON. No metrics run twice.
 
 ```python
 from src.engine import Options, evaluate, rescore_manifest
@@ -150,17 +160,17 @@ historical = rescore_manifest("archive/manifest.json", frozen)
 ```
 
 - Ordinary settings dictionaries are exploratory even when their values match a frozen profile. Freeze before evaluation and archive `frozen.canonical`. A frozen profile requires `purpose`, `sampling_plan`, `review_policy` and a valid objective for active M05. The profile hash identifies the settings. It cannot prove registration time, reference independence or external evidence quality. Retain study-specific context under `metadata`.
-- Optional `weights` replaces all five defaults. Use `exclusions[code]` with both `reason` and `evidence`. Failed, blocked or pending results override conflicting exclusions. M02 requires zero pending pairs and matching positive reviewed and candidate counts. Engine `not_applicable` alone reserves weight. Empty evidence is distinct from a measured zero.
+- Optional `weights` replaces all five defaults. Use `exclusions[code]` with both `reason` and `evidence`. Failed, blocked or pending results override conflicting exclusions. V1 M02 requires zero pending pairs and matching positive reviewed and candidate counts. Engine `not_applicable` alone reserves weight. Empty evidence is distinct from a measured zero.
 - `evidence[code].min_denominator` applies to identified segment letters, eligible reviewed occurrences, nonblank rows, annotation columns or primary labels respectively. `require_full: true` withholds a flagged component. The engine retains original coverage, warnings, measured values, component flags, provenance and M01 abstention bounds. Review substantive anomalies separately even when no automated flag fires.
 - M05 `source` must match the recorded label source. For general-purpose scoring replace the example domain with a predeclared object such as `{"source":"existing","reference":{"Sports":0.3,"News":0.7},"provenance":"Study design section 4"}`. Include every reported category or map it explicitly via `mapping`, including zero-count Yama choices. Never infer a reference or minimum from observed results, engine `target` or CLI `--target`. Missing objectives leave exploratory M05 unresolved.
 - Read execution status from `run["status"]` and scoring status from `run["master_score"]["state"]`. Use `mqs` only when non-null. For partial scores, `weight_coverage`, `unresolved_weight` and component `effective_weight` are fractions. `known_points`, `completion_range` and component `contribution` are points. Unexpected scoring exceptions or nonfinite output produce an unavailable assessment with a reason. The original metric results survive.
-- `rescore_manifest(source, scoring=None)` accepts a manifest dict or file path and returns only a detached assessment. Calling it explicitly without settings requests exploratory defaults. It ignores any previous `master_score`, reads no dataset and writes no files. Historical metrics with incompatible versions or insufficient evidence remain unresolved. The standalone `score_manifest(manifest, profile=None)` API remains available for JSON-native dictionaries.
+- `rescore_manifest(source, scoring=None)` accepts a manifest dict or file path and returns only a detached assessment. Without settings it reuses the saved profile as an exploratory copy, falling back to defaults. Pass `{}` for fresh defaults. Supply the archived frozen profile for research replay. It reads no dataset and writes no files. Historical metrics with incompatible versions or missing measurements remain unresolved. The standalone `score_manifest(manifest, profile=None)` API remains available for JSON-native dictionaries.
 
 ### CLI
 
 ```powershell
 python main.py --input study.csv --domain topic --scoring settings.json
-python main.py --input study.csv --domain topic --frozen-profile archived-profile.json
+python main.py --input study.csv --domain topic --m02-version v1 --review review.csv --frozen-profile archived-profile.json
 python main.py --rescore archive/manifest.json --scoring settings.json
 ```
 

@@ -23,6 +23,9 @@ def details_page(manifest,code,folder):
             target=st.selectbox('Explore another target (no inference)',details['domains'])
             try: st.write(score_target(details['distribution'],target))
             except Exception as exc: st.warning(str(exc))
+    elif code=='M02' and result.get('version')=='V2-6G' and details.get('review_id'):
+        from ui.family_review import family_review
+        family_review(folder, result)
     elif code=='M02' and details.get('decisions'):
         st.subheader('Review decisions')
         st.bar_chart(pd.Series(details['decisions'],name='Pairs'))

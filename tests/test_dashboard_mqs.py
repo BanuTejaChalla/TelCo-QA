@@ -127,6 +127,44 @@ def test_explicit_reference_and_custom_validation(manifest):
     assert assessment(at)["components"]["M05"]["score"] == pytest.approx(85)
 
 
+def test_legacy_auto_overview_replay_and_export(manifest, monkeypatch):
+    from src.m02_protocol import POPULATION, POLICY
+    manifest["config"] = {"m02_version": "auto"}
+    manifest["results"]["M02"] = dict(
+        status="evaluated", version="auto-7",
+        measurements=dict(conditional_agreement=dict(value=40, unit="percent", denominator=5,
+                                                     population=POPULATION)),
+        details=dict(family_counts=[[2, 3]], evidence_protocol=POLICY),
+        coverage=dict(input_rows=4, evaluated_rows=2, sample_rows=2, eligible_occurrences=5,
+                      roman_occurrences=500, occurrence_coverage=.01, overflow=2, selected_types=10,
+                      predicted_types=10, supported_families=1, unresolved_relationships=123),
+        warnings=["Oversized postings skipped"])
+    profile = dict(weights=dict(M01=0, M02=1, M03=1, M04=0, M05=0))
+    manifest["master_score"] = dict(mode="exploratory", profile=profile, state="partial",
+                                    mqs=None, completion_range=[40, 90], components={})
+    original = deepcopy(manifest)
+    exports = []
+    download = st.download_button
+
+    def capture(label, data, **kwargs):
+        exports.append(json.loads(data))
+        return download(label, data, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture)
+    monkeypatch.setattr(evaluation, "evaluate", lambda *a, **kw: pytest.fail("Unexpected evaluation"))
+    at = app(manifest)
+    assert assessment(at)["mqs"] == 60
+    assert any("123 unresolved links" in c.value and "1.00%" in c.value for c in at.caption)
+    widget(at.number_input, "M02").set_value(3.)
+    check(at)
+    score = exports[-1]
+    assert score["mqs"] == 50 and score["state"] == "provisional" and score["mode"] == "exploratory"
+    assert score["config"] == manifest["config"]
+    assert score["components"]["M02"]["warnings"] == ["Oversized postings skipped"]
+    assert score["components"]["M02"]["coverage"]["overflow"] == 2
+    assert original == manifest
+
+
 def test_frozen_copy_export_and_history(manifest, monkeypatch):
     manifest["dataset"]["sha256"] = "a" * 64
     manifest["config"] = {"text": "body"}

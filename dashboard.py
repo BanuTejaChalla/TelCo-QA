@@ -1,6 +1,6 @@
 from pathlib import Path
 import streamlit as st
-from ui.report_loader import discover_runs
+from ui.report_loader import discover_runs, live_review
 from ui.overview import overview, metric_page
 from ui.evaluation import evaluation_page
 from ui.details import details_page, export_page
@@ -24,6 +24,13 @@ latest=st.session_state.get('latest_run')
 selected=st.sidebar.selectbox('Evaluation run',ids,index=ids.index(latest) if latest in ids else 0,format_func=lambda k:f"{runs[k]['dataset'].get('name','Dataset')} · {k[:8]}")
 manifest=runs[selected]
 folder=ROOT/'outputs'/'runs'/selected
+if page in ('Overview', 'M02 — Transliteration'):
+    try:
+        manifest = live_review(manifest, folder)
+        if manifest.get('live_revision'):
+            st.caption(f"Live M02 revision {manifest['live_revision']} · original run files and frozen assessments unchanged")
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        st.warning(f'Cannot load live review. Showing saved results. {exc}')
 if page=='Overview': overview(manifest)
 elif page.startswith('M0'):
     metric_page(manifest,page[:3]); details_page(manifest,page[:3],folder)

@@ -29,6 +29,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+from . import m02_protocol
 
 DEFAULT_WEIGHTS = json.loads(
     (Path(__file__).resolve().parents[1] / "config/metric_weights.json").read_text(encoding="utf8")
@@ -204,17 +205,27 @@ def _domain(r, d, out):
 
 def _component(code, r, p, out, rows):
     cov = r["coverage"]
+    if code == "M02" and r.get("version") == "V2-6G":
+        raise ValueError("Experimental family agreement is conditional. M02 remains unresolved.")
     if code == "M02" and (r["status"] == "pending_review" or cov.get("pending_pairs")):
         raise ValueError("Pending candidate reviews")
     _require(r["status"] == "evaluated", r["status"])
-    _require(r["version"] == VERSIONS[code], "Unsupported metric version")
+    auto = code == "M02" and r["version"] == m02_protocol.AUTO
+    _require(auto or r["version"] == VERSIONS[code], "Unsupported metric version")
     _require(_count(cov, "input_rows", 1) == rows, "Input row count mismatch")
-    if code == "M01" or (code == "M05" and cov.get("label_source") == "yama"):
+    if auto or code == "M01" or (code == "M05" and cov.get("label_source") == "yama"):
         sample = _count(cov, "sample_rows", 1)
         _require(sample <= rows, "Invalid sample size")
         if sample < rows:
             out["flags"].append("Sampled")
-    if code == "M01":
+    if auto:
+        _require(cov["evaluated_rows"] == sample, "Inconsistent M02 sample")
+        n, expected = m02_protocol.validate(r, strict=False)
+        score = _percent(r, "conditional_agreement", n, m02_protocol.POPULATION)
+        _require(math.isclose(score, expected), "Inconsistent conditional agreement")
+        out["flags"].append("Automatic M02 · exploratory conditional estimate only")
+        out["flags"].extend(m02_protocol.limitations(cov))
+    elif code == "M01":
         _require(cov["evaluated_rows"] == sample, "Inconsistent M01 sample")
         score, n = _language(r, out)
     elif code == "M05":
@@ -253,6 +264,7 @@ def score_manifest(manifest, profile=None):
     report = dict(state="unavailable", mqs=None, known_points=None, weight_coverage=None,
                   unresolved_weight=None, completion_range=None, components={},
                   mode="frozen" if frozen else "exploratory", run_id=manifest.get("run_id"),
+                  scoring_policy="research-frozen-v1" if frozen else "exploratory-conditional-v1",
                   dataset=deepcopy(manifest.get("dataset")), config=deepcopy(manifest.get("config")),
                   runtime=deepcopy(manifest.get("runtime")),
                   specification="docs/MASTER_SCORE_SPECIFICATION.md")
@@ -271,7 +283,8 @@ def score_manifest(manifest, profile=None):
         for code in p["exclusions"]:
             result = results.get(code) or {}
             if (result.get("status") in {"pending_review", "blocked", "failed"}
-                    or (code == "M02" and result.get("coverage", {}).get("pending_pairs"))):
+                    or (code == "M02" and (result.get("version") in ("V2-6G", m02_protocol.AUTO)
+                                           or result.get("coverage", {}).get("pending_pairs")))):
                 excluded.remove(code)
         report["conflicting_exclusions"] = sorted(set(p["exclusions"]) - excluded)
         active = [c for c, w in p["weights"].items() if w and c not in excluded]
@@ -295,12 +308,18 @@ def score_manifest(manifest, profile=None):
             provenance={k: deepcopy(details[k]) for k in (
                 "model", "snapshot", "weights_sha256", "runtime", "review_id", "review_sha256",
                 "annotation_columns", "label_source", "domain_column", "domains", "limitations",
-                "outside_unit_interval") if k in details})
+                "outside_unit_interval", "evidence_protocol", "family_counts") if k in details})
+        if code == "M02":
+            out["provenance"]["method"] = r.get("method", r.get("version"))
+            if r.get("version") == VERSIONS["M02"]:
+                out["provenance"].setdefault("evidence_protocol", "V1 reviewed pair entropy")
         if code not in active:
             out["reason"] = "Disabled" if not weight else p["exclusions"][code]["reason"]
             continue
         try:
             _require(bool(r), "Omitted from evaluation")
+            _require(not (frozen and code == "M02" and r.get("version") == m02_protocol.AUTO),
+                     "Automatic M02 is exploratory only. Frozen research requires reviewed evidence.")
             value = _component(code, r, p, out, rows)
         except _EVIDENCE_ERRORS as exc:
             out["reason"] = str(exc)

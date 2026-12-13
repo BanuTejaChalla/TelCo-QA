@@ -58,7 +58,7 @@ def test_review_round_trip(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text("text\nbaagundi baagundhi\n" + "baagundi baagundhi\n" * 3)
     def run(review=None):
-        return evaluate(path, metrics=["M02"], options=Options(review=review), output=tmp_path)
+        return evaluate(path, metrics=["M02"], options=Options(review=review, m02_version="v1"), output=tmp_path)
 
     pending = run()
     assert pending["status"] == "pending_review"
@@ -75,7 +75,7 @@ def test_review_round_trip(tmp_path):
 
 
 def test_default_baselines(tmp_path):
-    run = evaluate(DATASET_PATH, metrics=["M04", "M03", "M02"], output=tmp_path)
+    run = evaluate(DATASET_PATH, metrics=["M04", "M03", "M02"], options=Options(m02_version="v1"), output=tmp_path)
     assert run["status"] == "complete"
     results = run["results"]
     assert results["M04"]["measurements"]["availability"]["value"] == 100
@@ -146,7 +146,7 @@ def test_all_metrics_cli_and_blocked_dependencies(tmp_path, monkeypatch):
     path = tmp_path / "tiny.csv"
     path.write_text("body,tag\nbaagundi baagundhi,A\nbaagundi baagundhi,B\n")
     assert main(["--input", str(path), "--text", "body", "--annotations", "tag",
-                 "--output", str(tmp_path), "--indic-python", str(tmp_path / "absent")]) == 1
+                 "--output", str(tmp_path), "--m02-version", "v1", "--indic-python", str(tmp_path / "absent")]) == 1
     manifest = next(tmp_path.glob("*/manifest.json"))
     run = json.loads(manifest.read_text(encoding="utf8"))
     assert run["status"] == "partial"
@@ -214,11 +214,11 @@ def test_reject_foreign_snapshot_and_missing_wordfreq(tmp_path, monkeypatch):
 
     path = tmp_path / "unrelated.csv"
     path.write_text("text\nbaagundi baagundhi\nbaagundhi baagundi\n")
-    result = evaluate(path, metrics=["M02"], options=Options(review=SNAPSHOT), output=tmp_path)
+    result = evaluate(path, metrics=["M02"], options=Options(review=SNAPSHOT, m02_version="v1"), output=tmp_path)
     assert result["status"] == "failed"
     assert "cannot be transferred" in result["results"]["M02"]["warnings"][0]
     monkeypatch.setattr(hybrid, "WORDFREQ_AVAILABLE", False)
-    result = evaluate(path, metrics=["M02", "M03"], output=tmp_path)
+    result = evaluate(path, metrics=["M02", "M03"], options=Options(m02_version="v1"), output=tmp_path)
     assert result["results"]["M02"]["status"] == "blocked"
     assert result["results"]["M03"]["status"] == "evaluated"
 
@@ -227,7 +227,7 @@ def test_no_evidence_and_missing_mappings(tmp_path):
     path = tmp_path / "input.csv"
     path.write_text("text\nhello\nhello\n")
     run = evaluate(path, metrics=["M02", "M04", "M05"], output=tmp_path,
-                   options=Options(domain="missing"))
+                   options=Options(domain="missing", m02_version="v1"))
     assert run["results"]["M02"]["status"] == "not_applicable"
     assert run["results"]["M04"]["status"] == "not_applicable"
     assert run["results"]["M05"]["status"] == "failed"

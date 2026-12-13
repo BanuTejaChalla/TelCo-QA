@@ -2,7 +2,7 @@ import streamlit as st
 from ui.scoring import score_panel
 
 NAMES = {'M01':'Language & script', 'M02':'Transliteration consistency', 'M03':'Code-mix naturalness', 'M04':'Annotation availability', 'M05':'Domain representativeness'}
-PRIMARY = {'M01': ['model_segment_prediction_coverage_pct'], 'M02':['consistency'], 'M03':['naturalness'], 'M04':['availability'], 'M05':['ndds','ndds_pct']}
+PRIMARY = {'M01': ['model_segment_prediction_coverage_pct'], 'M02':['consistency', 'conditional_agreement'], 'M03':['naturalness'], 'M04':['availability'], 'M05':['ndds','ndds_pct']}
 
 
 def format_measure(m):
@@ -69,6 +69,8 @@ def overview(manifest):
                 ms = measurements(r)
                 key = next((k for k in PRIMARY[code] if k in ms),None)
                 if key and status == 'evaluated':
+                    if code == 'M02':
+                        st.caption(r.get('method', 'Reviewed pairs'))
                     label = {'M01':'Model prediction coverage (not a quality score)','M05':'Normalized domain diversity'}.get(code,key.replace('_',' ').title())
                     st.metric(label,format_measure(ms[key]))
                 elif status == 'pending_review':
@@ -76,6 +78,12 @@ def overview(manifest):
                 else:
                     st.caption('No headline measurement available. See metric page.')
                 st.caption(scope(r,total))
+                if code == "M02" and r.get("version") == "auto-7":
+                    c = r["coverage"]
+                    if "selected_types" in c:
+                        st.caption(f'{c["predicted_types"]} / {c["selected_types"]} selected types with predictions · '
+                                   f'{c["eligible_occurrences"]} / {c["roman_occurrences"]} Roman occurrences supported · '
+                                   f'{c["unresolved_relationships"]} unresolved links')
                 for warning in r.get('warnings',[]):
                     st.warning(str(warning))
 
@@ -89,7 +97,7 @@ def metric_page(manifest, code):
     st.caption(f"Method: {r.get('method','Unknown')} · Version: {r.get('version','Unknown')}")
     st.write('Status:',r.get('status','unknown'))
     st.caption(scope(r,manifest['dataset'].get('rows')))
-    if r.get('status') == 'pending_review':
+    if r.get('status') == 'pending_review' and r.get('version') != 'V2-6G':
         st.warning('Measurements are provisional until candidate review is complete.')
     for warning in r.get('warnings',[]):
         st.warning(str(warning))

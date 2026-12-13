@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryFile
+from uuid import uuid4
 
 from .data_loader import PROJECT_ROOT
 
@@ -22,7 +24,7 @@ def sample(data, opt, result):
     return frame
 
 
-def indiclid(data, opt, folder, result):
+def indiclid(data, opt, folder, result, notify=None):
     frame = sample(data, opt, result)
     default = EXTERNAL / "indic-venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     python = Path(opt.indic_python or os.getenv("TELCO_INDIC_PYTHON") or default)
@@ -42,17 +44,29 @@ def indiclid(data, opt, folder, result):
         if key in frame:
             columns[name] = [None if missing else str(v)
                              for v, missing in zip(frame[key], frame[key].isna())]
-    proc = subprocess.run(
-        [str(python.absolute()), "-B", "-m", "src.indic_worker", str(folder), *paths],
-        cwd=PROJECT_ROOT, input=json.dumps(columns), capture_output=True, encoding="utf8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    if proc.returncode:
-        message = proc.stderr.strip().splitlines()[-1:] or ["IndicLID worker exited unexpectedly"]
-        if any(t in message[0] for t in ("ImportError", "ModuleNotFoundError", "PackageNotFoundError")):
-            raise ImportError(message[0])
-        raise RuntimeError(message[0])
-    summary = json.loads(proc.stdout)
+    with TemporaryFile() as errors, subprocess.Popen(
+            [str(python.absolute()), "-B", "-m", "src.indic_worker", str(folder), *paths],
+            cwd=PROJECT_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+            encoding="utf8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}) as proc:
+        try:
+            proc.stdin.write(json.dumps(columns))
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        payload = ""
+        for line in proc.stdout:
+            if line.startswith("processed "):
+                if notify:
+                    notify("IndicLID records", int(line.split()[1]), len(frame))
+            else:
+                payload += line
+        if proc.wait():
+            errors.seek(0)
+            message = errors.read().decode(errors="replace").strip().splitlines()[-1:] or ["IndicLID worker exited unexpectedly"]
+            if any(t in message[0] for t in ("ImportError", "ModuleNotFoundError", "PackageNotFoundError")):
+                raise ImportError(message[0])
+            raise RuntimeError(message[0])
+    summary = json.loads(payload)
     result.details = summary
     summary["weights_sha256"] = WEIGHTS.copy()
     counts = summary["counts"]
@@ -90,7 +104,7 @@ def load_yama(path):
     return thx01.load(str(path.resolve()), device="cpu")
 
 
-def generate_domains(data, opt, folder, result):
+def generate_domains(data, opt, folder, result, notify=None):
     """Acquire only model labels, preserving failed attempts in the row report."""
     import pandas as pd
     from .metrics.yama_indic import predict, question
@@ -98,8 +112,42 @@ def generate_domains(data, opt, folder, result):
     frame = sample(data, opt, result)
     result.coverage["unsampled_rows"] = len(data.frame) - len(frame)
     path = Path(opt.yama_path or DEFAULT_YAMA)
-    agent = load_yama(path)
-    rows, fallbacks = predict(frame[opt.text], agent, *question([]))
+    prompt, mapping = question([])
+    cache = folder.parent.parent / ".yama-batches-v1"
+    identity = [(p.name, p.stat().st_size, p.stat().st_mtime_ns)
+                for p in sorted(path.glob("*")) if p.is_file()]
+    batches, fallbacks, hits, agent = [], 0, 0, None
+    for start in range(0, len(frame), 64):
+        part = frame[opt.text].iloc[start:start+64]
+        key = json.dumps([str(path.resolve()), identity, prompt, mapping,
+                          [None if pd.isna(v) else str(v) for v in part]], sort_keys=True)
+        # Keep file names within Windows path limits and verify the full key on replay.
+        fingerprint = hashlib.sha256(key.encode()).hexdigest()
+        checkpoint = cache / (fingerprint[:32] + ".json")
+        if identity and checkpoint.exists():
+            stored = json.loads(checkpoint.read_bytes())
+            if stored.get("fingerprint") != fingerprint:
+                raise ValueError("Yama checkpoint fingerprint mismatch")
+            batch, count = pd.DataFrame(stored["rows"]), stored["fallbacks"]
+            hits += len(part)
+        else:
+            if agent is None:
+                agent = load_yama(path)
+            batch, count = predict(part, agent, prompt, mapping)
+            if identity and batch.prediction_status.isin(["success", "empty_text"]).all():
+                cache.mkdir(parents=True, exist_ok=True)
+                temp = cache / (uuid4().hex + ".tmp")
+                temp.write_text(json.dumps(dict(rows=batch.astype(object)
+                                               .where(batch.notna(), None).to_dict(orient="records"),
+                                               fallbacks=count, fingerprint=fingerprint), allow_nan=False), encoding="utf8")
+                temp.replace(checkpoint)
+        batch["record_id"] += start
+        batches.append(batch)
+        fallbacks += count
+        if notify:
+            notify("Yama records", start + len(part), len(frame))
+    rows = pd.concat(batches, ignore_index=True)
+    result.coverage["cached_rows"] = hits
     rows.to_csv(folder / "records.csv", index=False)
     successful = rows[rows.prediction_status.eq("success")]
     result.details.update(model="LatentAILabs/yama-indic", snapshot=path.name)
@@ -121,7 +169,7 @@ def generate_domains(data, opt, folder, result):
     return successful.yama_domain_label
 
 
-def domain(data, opt, folder, result):
+def domain(data, opt, folder, result, notify=None):
     from .metrics.yama_indic import (available_domains, clean_labels, general_statistics,
                                      resolve_target, score_target)
 
@@ -148,7 +196,7 @@ def domain(data, opt, folder, result):
     target = resolve_target(opt.target, domains) if opt.target is not None else None
     result.details.update(label_source=mode, domains=domains, target=target)
     if mode == "yama":
-        primary = generate_domains(data, opt, folder, result)
+        primary = generate_domains(data, opt, folder, result, notify)
     elif primary.empty:
         result.status = "not_applicable"
         result.warnings.append("No nonblank domain labels. Select --domain-mode yama to classify text.")

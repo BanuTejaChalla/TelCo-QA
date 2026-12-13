@@ -5,16 +5,35 @@ TelCo-QA is a framework designed to evaluate the quality of Telugu-English code-
 
 The framework provides individual metric reports to help identify dataset strengths, inconsistencies, and areas requiring improvement.
 
-## Run the unified evaluation engine
+## Installation and startup
 
-From the repository root in PowerShell, use the [environment setup and validation guide](docs/INTEGRATION_VALIDATION.md). The first command runs the three local metrics. The second adds the isolated IndicLID worker and evaluates all existing topic labels.
+Use PowerShell from the repository root. On a new installation use the tested Python 3.14 core environment. Skip environment creation and installation on an already configured checkout.
 
 ```powershell
-.\.venv\Scripts\python.exe -B main.py --metrics M04 M03 M02
-.\.venv\Scripts\python.exe -B main.py --domain topic --target General --model-limit 32
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dashboard.txt
 ```
 
-Each call writes a new manifest and CSV reports under `outputs/runs/`. M01 and Yama inference default to the first 32 rows. M02 can require review. Use `--help` for column mappings, models and output options. The [Python interface](docs/ARCHITECTURE.md) returns the same manifest.
+The core packages support dataset loading, M03, M04, reviewed V1 and existing-label M05. For all five metrics on new vocabulary, also provision the local workers once.
+
+1. Follow the [isolated IndicLID setup](docs/BASELINE_VALIDATION.md#reproduce-the-isolated-indiclid-setup) for Python 3.12, FTN and FTR. Keep the pinned FastText/NumPy pair in that environment.
+2. For automatic M02, create the separate Python 3.12 CPU environment with `py -3.12 -m venv data/external/xlit-pilot/env`. Install the [pinned pilot packages and verified forward archive](docs/M02_V2_PILOT_RESULTS.md) under `data/external/xlit-pilot`. Its interpreter needs CPU Torch 2.8.0, NumPy 2.2.6 and psutil 7.0.0. The ZIP belongs at `data/external/xlit-pilot/indicxlit-en-indic-v1.0.zip`. Prior research samples and reviews are optional.
+3. Only generated M05 labels need the [local Yama runtime and snapshot](docs/INTEGRATION_VALIDATION.md). Existing labels bypass that model. Missing model environments are reported per metric.
+
+Start the configured application with `.\.venv\Scripts\python.exe -m streamlit run dashboard.py`. Use the local URL printed by Streamlit. Keep the terminal open during evaluation.
+
+## Run the unified evaluation engine
+
+From the repository root in PowerShell, use the [environment setup guide](docs/INTEGRATION_VALIDATION.md) and the [automatic M02 environment notes](docs/ARCHITECTURE.md#automatic-m02-and-resumption). The first command explicitly selects the reviewed baseline. The second uses automatic M02 and requests exploratory scoring with an equal domain reference.
+
+```powershell
+.\.venv\Scripts\python.exe -B main.py --metrics M04 M03 M02 --m02-version v1
+.\.venv\Scripts\python.exe -B main.py --domain topic --uniform-reference --model-limit 32
+```
+
+Each call writes a new manifest and metric reports under `outputs/runs/`. M01, automatic M02 and generated M05 labels default to the first 32 rows. Set `--model-limit N` or explicitly request `--full`. Other metrics use all rows. Repeating a run reuses completed inference checkpoints.
+
+**M02 modes.** Automatic (default) needs no review file. It estimates agreement only for supported families. Use `--m02-batch-size 32` to control inference batches. Choose `--m02-version v1` for reviewed pair entropy or `--m02-version v2` for experimental family review. The latter two accept `--review` with a bound CSV or JSON respectively. V2 decisions update M02 and Overview immediately and leave the original manifest unchanged.
 
 ## Dashboard and Master Quality Score
 
@@ -24,9 +43,17 @@ From the repository root, launch the local dashboard in PowerShell.
 .\.venv\Scripts\python.exe -m streamlit run dashboard.py
 ```
 
-Select **Overview** to inspect an existing run. Use **Explore a copy** for saved assessments, then **Configure exploratory scoring** to change weights or domain objectives without rerunning metrics. Download the assessment JSON alongside the original run ZIP. In **New Evaluation**, configure research scoring before starting a run. Check inference scope before running model metrics.
+In **New Evaluation**, upload CSV or Excel, map text and available annotations, choose label source and check inference scope. Under **MQS weights and M05 scoring objective**, explicitly choose a general-purpose uniform or custom reference, or a target and minimum. Uniform is an exploratory design choice. For CLI targets use e.g. `--domain topic --target General --target-minimum 0.4`. Leave an objective unset to retain its unresolved weight. Run the evaluation and inspect coverage alongside the score. Use **Overview → Explore a copy** to adjust weights without repeating metrics. Download the assessment alongside the original run ZIP.
 
-The optional 0–100 MQS describes fit to a declared use case. [Default weights](config/metric_weights.json) are configurable design choices. A complete execution may still have a partial score. Pending reviews and missing evidence retain their weight. Partial assessments show a completion range and a null MQS. Provisional scores flag exploratory or limited evidence. An unavailable assessment gives reasons.
+### Scoring and interpretation
+
+**Exploratory is the default.** The app includes finite, internally consistent automatic M02 agreement even at low coverage or when retrieval skipped candidates. It measures agreement among supported families only. Check the sampled rows, eligible Roman occurrences, predictions, unresolved links and skipped postings. Missed variants can inflate the estimate. A numerical exploratory MQS is always **provisional**. No supported family means no numerical M02 contribution.
+
+**Research** requires selecting **Use a frozen research profile** before execution. Record the purpose, sampling and review plan, and save the canonical profile. For active M02 use V1 with complete pair review. Automatic and V2 family evidence remain unresolved in frozen assessments. Editing a copy creates an exploratory assessment and leaves the frozen evaluation unchanged.
+
+For component scores on a 0–100 scale, MQS = Σ(weight × score) / Σ(weight) over applicable enabled metrics. [Default weights](config/metric_weights.json) are M01 10, M02 15, M03 30, M04 10 and M05 35. Zero disables a metric. Only a documented genuine exclusion removes applicable weight. Failed, missing, omitted or pending evidence retains its weight. When only some components are known, MQS stays null and the range shows known points through known points plus 100 times the unresolved weight fraction. No usable evidence means unavailable. These weights express design priorities. Implementation tests do not scientifically validate the score.
+
+**Reproduce and export.** Preserve the original input, worksheet, column mappings, sample size, model versions, label source, objective and weights. Download the run ZIP and current MQS JSON separately under Export Reports. The JSON includes scoring mode and policy, profile, coverage, warnings and contributions. Older automatic evaluations can be opened in Overview and explored using saved measurements without inference. The ZIP stays historical. Keep reports, uploaded texts and model caches private. Batching bounds inference requests, while the full vocabulary graph and report still need memory. CPU inference on unfamiliar vocabulary can be slow.
 
 Pass `--scoring settings.json` or `--frozen-profile archived-profile.json` for a new scored run. To rescore an existing manifest without modifying it, use `python main.py --rescore path/to/manifest.json --scoring settings.json`. M05 needs an independent reference distribution or a target with an explicit minimum. See the [rubric and examples](docs/MASTER_SCORE_SPECIFICATION.md) and [validation results](docs/MQS_VALIDATION.md).
 
@@ -39,7 +66,7 @@ Run `python main.py --input sample.csv --profile-only` to see text counts, dupli
 | Metric | Name | Description |
 |---|---|---|
 | **01** | Language and Script Usage | Profiles language and script distribution using IndicLID, script detection, language identification coverage, confidence, and Unicode validation. |
-| **02** | Transliteration Consistency | Identifies potential transliteration variations using character-level similarity, phonetic similarity, contextual similarity, and variation clustering. Evaluates consistency through approved variation clusters. |
+| **02** | Transliteration Consistency | Automatic conditional spelling agreement or an explicitly selected reviewed workflow. |
 | **03** | Code-Mix Naturalness | Evaluates code-mixed text using language identification coverage, switching stability, script compatibility, repetition, and text structure. |
 | **04** | Annotation Availability | Measures the completeness and availability of annotation-related columns and calculates record-level annotation coverage. |
 | **05** | Domain Representativeness | Analyses domain distribution using existing labels or Yama-Indic classification, domain diversity, concentration, distribution alignment, and target-domain representation. |
@@ -55,8 +82,7 @@ Run `python main.py --input sample.csv --profile-only` to see text counts, dupli
 ### Metric 02 — Transliteration Consistency
 - Discovers potential spelling variations among Romanized Telugu words.
 - Uses character n-gram, edit-distance, phonetic, and contextual similarity.
-- Filters likely English-word matches and groups approved transliteration variations.
-- Calculates consistency using variation-cluster statistics.
+- Automatic M02 combines token-language evidence with IndicXlit predictions and complete-link families. It scores distinct-occurrence agreement only for supported multi-spelling families. V1 retains reviewed entropy and V2 supports interactive family review.
 
 ### Metric 03 — Code-Mix Naturalness
 Evaluates five components:
@@ -123,12 +149,9 @@ Column names can be adjusted in the respective metric configurations.
 | Master Evaluation Engine | Implemented |
 | Unified Reporting | JSON and CSV |
 | User Interface / Dashboard | Streamlit |
-| Master Quality Score | Optional engine, CLI and dashboard scoring |
+| Master Quality Score | Exploratory by default, frozen research available |
 
-## Future Development
-
-- Validate scoring priorities and domain objectives against independent use cases.
-- Improve automation, reproducibility, and evaluation efficiency.
+See the [release checks](docs/IMPLEMENTATION_PLAN.md#release-validation) for the tested scope and limitations.
 
 ---
 

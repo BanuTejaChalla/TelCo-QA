@@ -13,7 +13,7 @@ def _reset(prefix):
         st.session_state[prefix + code] = float(value)
 
 
-def _domain_controls(prefix, categories, source, previous):
+def _domain_controls(prefix, categories, source, previous, research=False):
     # A saved exploratory profile can contain an unresolved objective. Never
     # pass malformed defaults into Streamlit's bounded numeric widgets.
     reference = previous.get("reference", {}) if isinstance(previous, dict) else None
@@ -59,6 +59,8 @@ def _domain_controls(prefix, categories, source, previous):
         if method == "Uniform":
             domain["reference"] = dict.fromkeys(categories, 1 / len(categories))
             st.caption(f"Equal allocation · {100 / len(categories):.4f}% per category")
+            if not research:
+                st.caption("Exploratory uniform reference. Equal representation is a design choice, not universal quality.")
         else:
             # Keep a saved reference's unobserved mass and any explicit label mapping.
             if previous.get("mapping"):
@@ -77,8 +79,9 @@ def _domain_controls(prefix, categories, source, previous):
             else:
                 domain["reference"] = {name: v / 100 for name, v in values.items()}
                 st.caption(f"Reference total · {sum(values.values()):.6f}% · must equal 100%")
+        provenance = "Exploratory uniform allocation across the selected taxonomy" if method == "Uniform" and not research else ""
         domain["provenance"] = st.text_input(
-            "Reference provenance", previous.get("provenance", ""), key=prefix + "provenance",
+            "Reference provenance", previous.get("provenance", provenance), key=prefix + "provenance",
             help="Identify an independent source or a study design decided before evaluation.").strip()
     if previous.get("taxonomy_version"):
         domain["taxonomy_version"] = previous["taxonomy_version"]
@@ -104,10 +107,13 @@ def settings_editor(prefix, categories, source, *, seed=None, research=False, al
     if research:
         settings["review_policy"] = st.text_input("Review policy", key=prefix + "policy").strip()
     if weights["M05"]:
-        settings["domain"] = _domain_controls(prefix, categories, source, settings.get("domain", {}))
+        settings["domain"] = _domain_controls(prefix, categories, source, settings.get("domain", {}), research)
+        if (not research and not settings["purpose"] and "reference" in settings["domain"]
+                and st.session_state.get(prefix + "design") == "Uniform"):
+            settings["purpose"] = "Exploratory equal domain representation"
         if "reference" in settings["domain"] and not settings["purpose"]:
             st.warning("Describe the intended use before applying a reference distribution.")
-            settings["domain"] = {}
+            return None
     else:
         settings["domain"] = {}
     exclusions = settings.setdefault("exclusions", {})
@@ -137,8 +143,20 @@ def settings_editor(prefix, categories, source, *, seed=None, research=False, al
 def research_profile(prefix, categories, source, sampling, metadata, allow_na):
     """Return (profile, invalid). Freeze the chosen protocol before evaluate is called."""
     if not st.checkbox("Use a frozen research profile", key=prefix + "research"):
-        return None, False
-    st.caption("Configure before running. Further edits on Overview create an exploratory assessment.")
+        st.caption("Exploratory mode · provisional MQS. Available automatic M02 agreement contributes even at low coverage.")
+        settings = settings_editor(prefix, categories, source, allow_na=allow_na)
+        if settings is None:
+            return None, True
+        settings.update(sampling_plan=sampling, metadata=metadata)
+        if settings["domain"]:
+            from src.master_score import _objective
+            try:
+                _objective(settings["domain"])
+            except ValueError as exc:
+                st.error(str(exc))
+                return None, True
+        return settings, False
+    st.caption("Research mode · freeze before running. Automatic M02 stays unresolved. Use reviewed V1 for research.")
     settings = settings_editor(prefix, categories, source, research=True, allow_na=allow_na)
     if settings is None:
         return None, True
@@ -182,6 +200,16 @@ def _display(score, names):
                        "Domain statistics alone do not establish an objective.")
     if score.get("conflicting_exclusions"):
         st.warning("Exclusions rejected for " + ", ".join(score["conflicting_exclusions"]))
+    auto = components.get("M02", {})
+    if auto.get("version") == "auto-7" and auto.get("status") == "evaluated":
+        c = auto.get("coverage", {})
+        st.caption(f"Automatic M02 · {_format(c.get('occurrence_coverage'), '.2%')} Roman occurrence coverage "
+                   f"({c.get('eligible_occurrences')} / {c.get('roman_occurrences')}) · "
+                   f"{c.get('sample_rows')} / {c.get('input_rows')} rows · "
+                   f"{c.get('unresolved_relationships', 0):,} unresolved links · "
+                   f"{c.get('overflow', 0):,} oversized postings skipped")
+        if auto.get("score") is not None:
+            st.caption("Agreement describes supported families only. It cannot establish dataset-wide consistency.")
     rows = []
     for code, c in components.items():
         excluded = code in profile.get("exclusions", {}) and code not in score["applicable"]
@@ -219,8 +247,13 @@ def score_panel(manifest, names):
     prefix = f"mqs:{run_id}:"
     saved = manifest.get("master_score")
     st.subheader("Master Quality Score")
+    legacy_auto = (saved and saved.get("mode") == "exploratory" and not saved.get("scoring_policy")
+                   and manifest["results"].get("M02", {}).get("version") == "auto-7")
     explore = not saved or st.radio("Assessment", ["Saved assessment", "Explore a copy"],
+                                    index=1 if legacy_auto else 0,
                                     horizontal=True, key=prefix + "view") == "Explore a copy"
+    if legacy_auto and explore:
+        st.caption("Rescored from saved evidence under the current exploratory policy. Original assessment unchanged.")
     summary = st.container(border=True)
     if explore:
         details = manifest["results"].get("M05", {}).get("details", {})

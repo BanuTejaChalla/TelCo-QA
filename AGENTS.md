@@ -2,7 +2,13 @@
 
 Start with [project context](docs/PROJECT_CONTEXT.md) and [the file inventory](docs/REPOSITORY_MAP.md). For behavior, consult [metric specifications](docs/METRIC_SPECIFICATIONS.md) alongside the named source. [Architecture](docs/ARCHITECTURE.md) separates the current entry point from the proposed design. [Implementation plan](docs/IMPLEMENTATION_PLAN.md) lists decisions and acceptance checks.
 
-## Phase 5 handoff
+## Release handoff
+
+- Default scoring is exploratory. Automatic M02 can contribute a finite, consistent conditional estimate at low coverage. Keep coverage, sampling, unresolved links and dropped postings visible. Preserve the strict checks and V1 review requirement for frozen research. Never infer a value when agreement is absent.
+- For historical replay, use `rescore_manifest` on saved evidence. Without explicit settings this copies the saved profile for exploratory rescoring. Keep frozen settings and source reports immutable. See [release validation](docs/IMPLEMENTATION_PLAN.md#release-validation).
+
+- Automatic M02 is the default. Use explicit `m02_version="v1"` for historical baseline and pair review tests. V2 family review remains opt-in. Keep the Phase 6 implementations intact and preserve the [automatic evidence protocol](docs/MASTER_SCORE_SPECIFICATION.md#automatic-m02-exploratory-extension). Automatic MQS is exploratory and at most provisional.
+- New vocabulary can launch local workers. Use the [targeted Phase 7 command](docs/IMPLEMENTATION_PLAN.md#phase-7-validation) for regression. Never run the full model scope by default. Respect the separate environments and local-only caches described in [architecture](docs/ARCHITECTURE.md#automatic-m02-and-resumption).
 
 - Start with [integration validation](docs/INTEGRATION_VALIDATION.md) and the [Phase 2 baseline](docs/BASELINE_VALIDATION.md). Inspect `git status --short` before editing. Preserve user changes, datasets, original decisions and all historical outputs.
 - `main.py` calls `src.engine.evaluate`. Keep individual results and execution status separate from `master_score`. Use the approved [MQS specification](docs/MASTER_SCORE_SPECIFICATION.md) for optional aggregation.

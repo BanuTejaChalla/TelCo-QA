@@ -10,11 +10,12 @@ from uuid import uuid4
 from .data_loader import DATASET_PATH, PROJECT_ROOT, read_source
 from .reviews import transliteration
 from .models import domain, indiclid
+from .m02_protocol import AUTO
 
 METHODS = {
     "M04": ("Annotation availability", "02aface"),
     "M03": ("Code-mix naturalness", "V1"),
-    "M02": ("Hybrid reviewed-cluster entropy", "7c40028"),
+    "M02": ("Automatic conditional spelling agreement", AUTO),
     "M01": ("IndicLID", "V5"),
     "M05": ("Domain representativeness", "3.1B"),
 }
@@ -36,6 +37,10 @@ class Options:
     ftr: str | None = None
     yama_path: str | None = None
     domain_mode: str | None = None
+    m02_version: str = "auto"
+    m02_limit: int = 0
+    m02_batch_size: int = 32
+    full: bool = False
 
 
 @dataclass
@@ -131,6 +136,8 @@ def rescore_manifest(source, scoring=None):
         # Match saved JSON types (including M03 NumPy floats) and isolate mutations.
         snapshot = {k: v for k, v in source.items() if k != "master_score"}
         evidence = json.loads(json.dumps(snapshot, allow_nan=False))
+        if scoring is None:
+            scoring = (source.get("master_score") or {}).get("profile")
         assessment = score_manifest(evidence, scoring)
         json.dumps(assessment, allow_nan=False)
         return assessment
@@ -142,16 +149,23 @@ def rescore_manifest(source, scoring=None):
 
 
 def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=DEFAULT_OUTPUT,
-             scoring=None):
-    """Optionally score the finished run with a settings dict or FrozenProfile."""
+             scoring="exploratory", progress=None):
+    """Score by default. Pass settings, a FrozenProfile, or None for metrics only."""
+    if scoring == "exploratory":
+        scoring = {}
     opt = options or Options()
+    if opt.m02_version not in ("auto", "v1", "v2"):
+        raise ValueError("Select auto, v1 or v2 for M02")
+    if type(opt.m02_batch_size) is not int or not 1 <= opt.m02_batch_size <= 256:
+        raise ValueError("M02 batch size must be 1–256")
     selected = list(METHODS if metrics is None else metrics)
     if not selected or set(selected) - METHODS.keys() or len(set(selected)) != len(selected):
         raise ValueError("Select one or more distinct metrics from " + ", ".join(METHODS))
     if type(opt.model_limit) is not int or opt.model_limit < 1:
         raise ValueError("model_limit must be a positive integer")
     data = read_source(path, sheet, text_column=opt.text)
-    opt = replace(opt, text=data.profile["text_column"])
+    opt = replace(opt, text=data.profile["text_column"],
+                  model_limit=len(data.frame) if opt.full else opt.model_limit)
     run_id = uuid4().hex
     root = Path(output).resolve() / run_id
     root.mkdir(parents=True, exist_ok=False)
@@ -172,21 +186,43 @@ def evaluate(path=DATASET_PATH, *, metrics=None, options=None, sheet=0, output=D
     ids.to_csv(root / "records.csv", index=False)
     manifest["record_index"] = "records.csv"
     save_json(root / "manifest.json", manifest)
-    for code in selected:
+    for index, code in enumerate(selected):
+        def notify(stage, done, total):
+            if progress:
+                progress(code, stage, done, total, index, len(selected))
+
+        notify("Starting", 0, len(data.frame))
         folder = root / code
-        result = Result(code, *METHODS[code], coverage={"input_rows": len(data.frame)})
+        experimental = code == "M02" and opt.m02_version == "v2"
+        automatic = code == "M02" and opt.m02_version == "auto"
+        method = ("Experimental family review", "V2-6G") if experimental else METHODS[code]
+        if code == "M02" and opt.m02_version == "v1":
+            method = ("Hybrid reviewed-cluster entropy", "7c40028")
+        result = Result(code, *method, coverage={"input_rows": len(data.frame)})
         try:
             folder.mkdir()
-            HANDLERS[code](data, opt, folder, result)
+            if automatic:
+                from .m02_v2 import automatic as auto_evaluate
+                auto_evaluate(data, opt, folder, result, notify)
+            elif experimental:
+                from .m02_v2 import evaluate as review_families
+                review_families(data, opt, folder, result)
+            elif code in ("M01", "M05"):
+                HANDLERS[code](data, opt, folder, result, notify)
+            else:
+                HANDLERS[code](data, opt, folder, result)
+                if code == "M02":
+                    result.details.update(evidence_protocol="V1 reviewed pair entropy")
             json.dumps(asdict(result), allow_nan=False)
         except Exception as exc:
             status = "blocked" if isinstance(exc, (ImportError, FileNotFoundError)) else "failed"
-            result = Result(code, *METHODS[code], status=status, coverage=result.coverage,
+            result = Result(code, *method, status=status, coverage=result.coverage,
                             warnings=[f"{type(exc).__name__}: {exc}"])
         result.reports = sorted(p.relative_to(root).as_posix() for p in folder.glob("*")
                                 if p.suffix in {".csv", ".json"})
         manifest["results"][code] = asdict(result)
         save_json(root / "manifest.json", manifest)
+        notify(result.status, 1, 1)
     states = {r["status"] for r in manifest["results"].values()}
     if states == {"evaluated"}:
         manifest["status"] = "complete"
